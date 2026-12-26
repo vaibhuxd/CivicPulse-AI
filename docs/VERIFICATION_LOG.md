@@ -1,10 +1,10 @@
 # CivicPulse AI — Testing & Verification Log
 
-**Branch Verified:** `tier1/stabilize-prototype`  
+**Branch / Deployment Verified:** `main` (`https://vaibhuxd.github.io/CivicPulse-AI/`)  
 **Verification Date:** 26 December 2026  
-**Environment:** Windows (Node.js v24.18.0, Python 3.14.6 static server `http://127.0.0.1:8765/`, Chromium browser engine)
+**Environment:** Windows (Node.js v24.18.0, Chromium desktop `1280x800` & mobile `390x844`)
 
-> **Honesty Note:** Only tests actually executed on 26 December 2026 are marked **PASS**. Items requiring external devices or post-merge GitHub Pages deployment remain explicitly marked **PENDING** until run.
+> **Honesty Note:** Only tests actually executed on 26 December 2026 are marked **PASS**. Physical smartphone testing remains explicitly marked **PENDING** until performed on a real handset.
 
 ---
 
@@ -15,36 +15,36 @@ Command executed in `CivicPulse-AI/`:
 node --test tests\*.test.js
 ```
 
-**Result:** **16 / 16 PASSED** (4 suites, 0 failed, 352 ms).
+**Result:** **19 / 19 PASSED** (5 suites, 0 failed, 359 ms).
 
 | Suite | Tests | Verified Behaviors | Result |
 |---|---:|---|---|
-| `tests/utils.test.js` | 5 | HTML escaping; strict raster Data URL allowlist blocking XSS & SVG; Unicode/Devanagari normalization preserving vowel marks; 500 rapid same-millisecond unique `CP-YYYYMMDD-XXXXXX` IDs; form validation rejecting whitespace-only inputs, invalid categories, and max-length overflow. | **PASS** |
-| `tests/duplicate.test.js` | 5 | Exact normalized matching; token-overlap matching (`Roop Vaas Bypass, Tilapata` vs `Tilapata near Roop Vaas Bypass`); non-match on generic words (`Main Road` vs `Station Road`); Hindi/Devanagari non-collision (`तिलपता रोड` vs `दादरी बाजार`) + exact Hindi match; `Resolved` exclusion & category boundaries. | **PASS** |
-| `tests/storage.test.js` | 4 | Legacy Stage-2 v1 record migration + XSS photo stripping; malformed & non-array JSON corruption recovery; `QuotaExceededError` atomic rollback; status transition audit `history[]` + reviewer notes + idempotent sample data loading + JSON export + clear. | **PASS** |
-| `tests/workflow.test.js` | 2 | Full end-to-end citizen + reviewer lifecycle (submit -> duplicate persistence -> `Submitted -> Under Review -> Assigned -> Resolved` -> resolved non-duplicate); image MIME & 8 MB size validation rejecting SVG and empty/oversized files. | **PASS** |
+| `tests/utils.test.js` | 5 | HTML escaping; strict raster Data URL allowlist blocking XSS & SVG; Unicode/Devanagari normalization preserving vowel marks; 500 rapid unique `CP-YYYYMMDD-XXXXXX` IDs; whitespace & length validation. | **PASS** |
+| `tests/geo.test.js` | 3 | Latitude/longitude bounds & sanitization; Haversine distance calculation in meters; 200 m geospatial proximity duplicate detection across differing text descriptions. | **PASS** |
+| `tests/duplicate.test.js` | 5 | Exact normalized matching; token-overlap matching; non-match on generic words (`Main Road` vs `Station Road`); Hindi/Devanagari non-collision (`तिलपता रोड` vs `दादरी बाजार`); `Resolved` exclusion & category boundaries. | **PASS** |
+| `tests/storage.test.js` | 4 | Legacy v1 record migration + XSS photo stripping; malformed & non-array JSON corruption recovery; `QuotaExceededError` atomic rollback; status audit `history[]`, demo assignee queues, idempotent Tilapata sample data (3 pinned records), JSON export & safe JSON import. | **PASS** |
+| `tests/workflow.test.js` | 2 | Full end-to-end citizen + reviewer lifecycle (`Submitted -> Under Review -> Assigned -> Resolved`); image MIME & 8 MB size checks blocking SVG. | **PASS** |
 
 ---
 
-## 2. Live Browser End-to-End Verification (`http://127.0.0.1:8765/`)
+## 2. Live Deployed GitHub Pages Verification (`https://vaibhuxd.github.io/CivicPulse-AI/`)
 
-Verified interactively in Chromium on 26 December 2026 with **0 JavaScript console errors** and **0 layout overflows**:
+Verified end-to-end against the live GitHub Pages deployment on **26 December 2026** with **0 JavaScript console errors**:
 
-| # | Verification Scenario | Observed Evidence | Result |
+| # | Verification Scenario | Observed Live Evidence | Result |
 |---|---|---|---|
-| 1 | Initial load, disclosure & accessible tabs | Loaded HTTP 200; navy brand header, yellow prototype disclosure banner, and 3 ARIA tabs (`Report issue`, `My reports`, `Reviewer console`) rendered with 0 console errors. | **PASS** |
-| 2 | Required-field & whitespace validation | Empty submit and spaces-only (`"     "`) description/location both blocked submission and rendered explicit red validation list; 0 records created. | **PASS** |
-| 3 | Photo preview, EXIF-strip processing & Remove photo | Uploaded synthetic `test_road.png` (226 B); preview rendered with local EXIF-strip caption and `Remove photo` button; clicking `Remove photo` cleared preview; re-uploading restored preview. | **PASS** |
-| 4 | Valid report submission & Reference ID | Submitted `Road damage` at `Tilapata near Roop Vaas Bypass` with photo -> generated `CP-20261226-6EA9XE`; confirmation banner + `Copy ID` button shown; tab counts updated to `1`. | **PASS** |
-| 5 | Possible-duplicate heuristic warning | Submitted `Road damage` at `Roop Vaas Bypass, Tilapata` -> generated `CP-20261226-5DDRWM` + amber warning referencing `CP-20261226-6EA9XE` (`100% token match`). | **PASS** |
-| 6 | Hindi/Devanagari non-collision | Submitted `Streetlight issue` at `तिलपता रोड` (`CP-20261226-5HHWLT`) and `दादरी बाजार` (`CP-20261226-F99ZTF`); second report triggered **no** false duplicate warning. | **PASS** |
-| 7 | My Reports, Reviewer Console status update & audit history | Verified all 4 reports, photo display, and duplicate badge on `CP-20261226-5DDRWM`. Updated `CP-20261226-6EA9XE` to `Assigned` with note `"Verified pothole photo; assigned for inspection"`; confirmed `My reports` reflected `Assigned` badge, reviewer note, and `Status history (2)`. | **PASS** |
-| 8 | Reload persistence & mobile viewport responsiveness | Reloaded `http://127.0.0.1:8765/` -> all 4 reports, photo, reviewer note, and `Assigned` status persisted from `localStorage`. Checked `390x844` mobile viewport across all 3 tabs -> `0` clipped or overflowing elements. | **PASS** |
+| 1 | Live PWA load, manifest, SW & Leaflet picker | Loaded HTTP 200 (`1280x800`), 0 console errors; all 4 tabs rendered; `manifest.webmanifest` & `sw.js` served HTTP 200; `#pickerMap` rendered OpenStreetMap tiles centered near Tilapata / Dadri. | **PASS** |
+| 2 | Tilapata sample dataset & Hotspot Map | Loaded 3 labelled `SAMPLE DATA` reports (`CP-SAMPLE-001`..`003`) with GPS coordinates; **Hotspot map** rendered 20 OSM tiles and 3 color-coded status markers. | **PASS** |
+| 3 | Live map-pin submission & Reference ID | Dropped pin at `28.54213° N, 77.52798° E` on Dadri Bypass, submitted `Road damage` report -> generated `CP-20261226-JG8EJA` with pin coordinates saved. | **PASS** |
+| 4 | Hotspot Map marker update | Switched to **Hotspot map** -> count updated to `Showing 4 pinned report(s)` with all 4 markers rendered cleanly. | **PASS** |
+| 5 | Demo Reviewer Gate & Queue Assignment | Verified locked Reviewer Gate, unlocked with `CIVIC2026`, saw summary stats & storage meter (`5.6 KB / 5.00 MB`), updated `CP-20261226-JG8EJA` to `Assigned` / `Road Maintenance (Demo)` with note `"Verified live on GitHub Pages"`. | **PASS** |
+| 6 | Reload persistence across live URL | Reloaded `https://vaibhuxd.github.io/CivicPulse-AI/` -> all 4 reports, `Assigned` status, queue assignment, reviewer note, and 4 map markers persisted cleanly. | **PASS** |
+
+*(Additional Tier 1 checks verified on local HTTP server on 26 Dec 2026: empty/whitespace validation, photo Canvas EXIF-strip preview & Remove Photo, Hindi/Devanagari non-collision, fuzzy duplicate warning, and `390x844` mobile layout with 0 horizontal overflow.)*
 
 ---
 
-## 3. Remaining Manual Checks (Pending User / Post-Merge)
+## 3. Remaining Manual Checks (Pending Physical Device)
 
-- [ ] Merge `tier1/stabilize-prototype` into `main` and re-verify live URL `https://vaibhuxd.github.io/CivicPulse-AI/` on desktop and a physical Android smartphone.
-- [ ] Test direct `file://` opening of `index.html` by double-clicking from Windows Explorer.
-- [ ] Test real smartphone camera JPEG (2–5 MB) upload & Canvas resize compression on a physical phone.
+- [ ] Test **Add to Home Screen (PWA install)** and real smartphone camera JPEG upload (2–5 MB) on a physical Android phone over mobile data at `https://vaibhuxd.github.io/CivicPulse-AI/`.
+- [ ] Test opt-in live device GPS outdoors in Tilapata / Dadri and verify pin accuracy.
