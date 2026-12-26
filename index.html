@@ -1,12 +1,530 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CivicPulse AI Prototype</title><style>
-:root{--n:#102d3a;--t:#087e83;--bg:#eef3f5;--line:#dce5e8}*{box-sizing:border-box}body{margin:0;background:var(--bg);font:15px system-ui;color:#183744}header{background:var(--n);color:white;padding:18px}main{max-width:900px;margin:18px auto;padding:0 14px}.note{background:#fff1cf;padding:12px;border-radius:10px;font-size:12px}.tabs{display:flex;gap:8px;margin:14px 0;flex-wrap:wrap}button{cursor:pointer;border:0;border-radius:9px;padding:10px 14px;font-weight:700;background:var(--t);color:white}.tabs button{background:white;color:#183744;border:1px solid var(--line)}.tabs .active{background:var(--t);color:white}.card{background:white;border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}label{display:block;font-weight:700;font-size:12px;margin:12px 0 5px}input,select,textarea{width:100%;padding:10px;border:1px solid #cbd9de;border-radius:8px;font:inherit}textarea{min-height:80px}.muted{font-size:12px;color:#647b85}.hidden{display:none}.report{border:1px solid var(--line);border-radius:10px;padding:12px;margin:9px 0}.pill{font-size:11px;background:#dff4ef;border-radius:20px;padding:4px 8px}.warn{background:#fff1cf}.ok{background:#e3f5e9}.msg{padding:10px;border-radius:9px;margin-top:10px;font-size:13px}.photo{max-width:100%;max-height:160px;display:block;margin-top:8px;border-radius:8px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:650px){.grid{grid-template-columns:1fr}}</style></head><body><header><b>◉ CivicPulse AI</b><div class="muted" style="color:#cbdde2">Community issue reporting • Screen-2 prototype</div></header><main><div class="note"><b>Demo disclosure:</b> This working prototype stores data only in this browser. It does not contact authorities. AI, live GPS, cloud sync, authentication and government integration are not implemented. Duplicate warning is a simple rule-based heuristic.</div><nav class="tabs"><button class="active" data-tab="report">Report issue</button><button data-tab="mine">My reports</button><button data-tab="review">Reviewer console</button></nav><section id="report" class="tab"><div class="card"><h2>Submit a civic issue</h2><form id="form"><label>Issue category *</label><select id="cat" required><option value="">Choose</option><option>Road damage</option><option>Waterlogging</option><option>Overflowing drain/sewer</option><option>Streetlight issue</option><option>Other</option></select><label>Description *</label><textarea id="desc" required maxlength="500" placeholder="Describe what you observed"></textarea><label>Location *</label><input id="loc" required maxlength="160" placeholder="e.g. Tilapata near Roop Vaas Bypass"><label>Photo evidence (optional)</label><input id="photo" type="file" accept="image/*"><div class="muted">Local preview only; image is not uploaded.</div><img id="preview" class="photo hidden"><button style="width:100%;margin-top:14px">Submit report</button><div id="result"></div></form></div></section><section id="mine" class="tab hidden"><div class="card"><h2>My reports</h2><div id="list"></div></div></section><section id="review" class="tab hidden"><div class="card"><h2>Reviewer console</h2><p class="muted">Change demo report statuses. No authority is notified.</p><div id="queue"></div></div></section></main><script>
-const K="civicpulse_stage2_v1",q=x=>document.getElementById(x);let rows=[];try{rows=JSON.parse(localStorage.getItem(K)||"[]")}catch(e){}let img="";
-function save(){localStorage.setItem(K,JSON.stringify(rows))}
-function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-function card(r,edit=false){return `<div class="report"><span class="pill ${r.status==="Resolved"?"ok":"warn"}">${esc(r.status)}</span><b> ${esc(r.category)}</b><div class="muted">${esc(r.id)} · ${esc(r.location)}</div><p>${esc(r.description)}</p>${r.photo?`<img class="photo" src="${r.photo}">`:""}${edit?`<label>Update status</label><select data-id="${esc(r.id)}">${["Submitted","Under Review","Assigned","Resolved"].map(s=>`<option ${r.status===s?"selected":""}>${s}</option>`).join("")}</select>`:""}</div>`}
-function render(){q("list").innerHTML=rows.length?rows.slice().reverse().map(r=>card(r)).join():'<p class="muted">No reports yet.</p>';q("queue").innerHTML=rows.length?rows.slice().reverse().map(r=>card(r,true)).join():'<p class="muted">Queue is empty.</p>'}
-document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("hidden",x.id!==b.dataset.tab));render()});
-q("photo").onchange=e=>{img="";q("preview").classList.add("hidden");let f=e.target.files[0];if(!f)return;if(!f.type.startsWith("image/")||f.size>700000){e.target.value="";q("result").innerHTML='<div class="msg warn">Choose an image under 700 KB.</div>';return}let rd=new FileReader();rd.onload=()=>{img=rd.result;q("preview").src=img;q("preview").classList.remove("hidden")};rd.readAsDataURL(f)};
-q("form").onsubmit=e=>{e.preventDefault();let category=q("cat").value,description=q("desc").value.trim(),location=q("loc").value.trim();if(!category||!description||!location)return;let norm=s=>s.toLowerCase().replace(/[^a-z0-9]+/g," ").trim(),dup=rows.find(r=>r.category===category&&norm(r.location)===norm(location));let id="CP-"+Date.now().toString(36).toUpperCase();let r={id,category,description,location,photo:img,status:"Submitted",created:new Date().toISOString()};rows.push(r);try{save()}catch(err){rows.pop();q("result").innerHTML='<div class="msg warn">Storage full. Remove photo and retry.</div>';return}q("result").innerHTML=`<div class="msg ok"><b>Saved!</b><br>Reference ID: ${esc(id)}</div>`+(dup?`<div class="msg warn"><b>Possible duplicate:</b> similar category and location to ${esc(dup.id)}. Human verification required.</div>`:"");q("form").reset();img="";q("preview").classList.add("hidden");render()};
-q("queue").onchange=e=>{let id=e.target.dataset.id;if(!id)return;let r=rows.find(x=>x.id===id);if(r){r.status=e.target.value;save();render()}};render();
-</script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102d3a">
+  <meta name="description" content="CivicPulse AI — Mobile-first PWA civic issue reporting, opt-in GPS & Leaflet hotspot map, and local tracking prototype for SEVA FIRST 2026.">
+  <title>CivicPulse AI — Civic Issue Reporting &amp; Hotspot Map PWA</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  >
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">◉</span>
+        <div>
+          <h1 class="brand-title">CivicPulse AI</h1>
+          <p class="brand-sub">Mobile-first civic issue reporting · Installable PWA + GPS &amp; Leaflet Map</p>
+        </div>
+      </div>
+      <div class="header-meta" aria-label="Prototype status">
+        <button type="button" id="installPwaBtn" class="btn-install hidden">Install App</button>
+        <span class="meta-badge" id="offlineBadge">Browser-local DB</span>
+        <span class="meta-badge" id="headerCount">0 reports</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="container">
+    <aside class="disclosure" aria-label="Prototype disclosure">
+      <strong>Prototype disclosure (Tier 1 + Tier 2 PWA):</strong>
+      This installable browser prototype includes opt-in GPS / OpenStreetMap Leaflet pinning, a
+      Hotspot Map, local photo compression with EXIF stripping, a rule-based text + proximity
+      duplicate heuristic, and a simulated local database (<code>localStorage</code>) with a demo
+      reviewer gate. It does <strong>not</strong> sync across devices via a remote server, run
+      production AI models, or contact municipal authorities.
+    </aside>
+
+    <div id="storageAlert" class="msg warn hidden" role="alert"></div>
+
+    <div class="tabs" role="tablist" aria-label="CivicPulse AI workspaces">
+      <button
+        type="button"
+        role="tab"
+        id="tab-report"
+        class="tab-btn active"
+        aria-selected="true"
+        aria-controls="panel-report"
+        tabindex="0"
+        data-tab="report"
+      >
+        Report issue
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id="tab-mine"
+        class="tab-btn"
+        aria-selected="false"
+        aria-controls="panel-mine"
+        tabindex="-1"
+        data-tab="mine"
+      >
+        My reports <span class="tab-count" id="count-mine">0</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id="tab-map"
+        class="tab-btn"
+        aria-selected="false"
+        aria-controls="panel-map"
+        tabindex="-1"
+        data-tab="map"
+      >
+        Hotspot map <span class="tab-count" id="count-map">0</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id="tab-review"
+        class="tab-btn"
+        aria-selected="false"
+        aria-controls="panel-review"
+        tabindex="-1"
+        data-tab="review"
+      >
+        Reviewer console <span class="tab-count" id="count-review">0</span>
+      </button>
+    </div>
+
+    <!-- 1. REPORT ISSUE PANEL -->
+    <section id="panel-report" class="tab-panel" role="tabpanel" aria-labelledby="tab-report">
+      <div class="layout-two-col">
+        <div class="card">
+          <div class="eyebrow">Citizen reporting flow</div>
+          <h2>Submit a civic issue</h2>
+          <p class="muted">
+            Log local infrastructure hazards (road damage, waterlogging, overflowing drains, or
+            streetlight issues). No login is required to report.
+          </p>
+
+          <form id="reportForm" novalidate>
+            <div class="field">
+              <label for="cat">Issue category <span class="req" aria-hidden="true">*</span></label>
+              <select id="cat" name="category" required aria-required="true">
+                <option value="">Choose an issue category</option>
+                <option value="Road damage">Road damage</option>
+                <option value="Waterlogging">Waterlogging</option>
+                <option value="Overflowing drain/sewer">Overflowing drain/sewer</option>
+                <option value="Streetlight issue">Streetlight issue</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <div class="label-row">
+                <label for="desc">Description <span class="req" aria-hidden="true">*</span></label>
+                <span class="char-count" id="descCount" aria-live="off">0 / 500</span>
+              </div>
+              <textarea
+                id="desc"
+                name="description"
+                required
+                aria-required="true"
+                aria-describedby="descHelp"
+                maxlength="500"
+                placeholder="Describe what you observed, e.g., deep pothole near bypass edge or standing water near school entrance."
+              ></textarea>
+              <div class="field-help" id="descHelp">
+                Avoid personal names, phone numbers, or sensitive personal information.
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="label-row">
+                <label for="loc">Location / nearby landmark <span class="req" aria-hidden="true">*</span></label>
+                <span class="char-count" id="locCount" aria-live="off">0 / 160</span>
+              </div>
+              <input
+                id="loc"
+                name="location"
+                type="text"
+                required
+                aria-required="true"
+                aria-describedby="locHelp"
+                maxlength="160"
+                placeholder="e.g. Tilapata near Roop Vaas Bypass, Dadri"
+              >
+              <div class="field-help" id="locHelp">
+                Supports English and Hindi/Devanagari text. Optionally attach GPS or a map pin below.
+              </div>
+            </div>
+
+            <!-- OPT-IN GPS & LEAFLET MAP PIN PICKER -->
+            <div class="field">
+              <label>GPS coordinates / map pin (optional, opt-in)</label>
+              <div class="geo-actions">
+                <button type="button" id="gpsBtn" class="btn secondary small">
+                  Use my GPS location
+                </button>
+                <button type="button" id="clearPinBtn" class="btn secondary small hidden">
+                  Clear pin
+                </button>
+                <span id="coordsReadout" class="coords-pill hidden"></span>
+              </div>
+              <div id="geoFeedback" class="field-status" aria-live="polite"></div>
+              <div
+                id="pickerMap"
+                class="leaflet-box picker-map"
+                aria-label="Interactive OpenStreetMap location picker centered near Tilapata, Dadri"
+              ></div>
+              <div class="field-help">
+                Click anywhere on the map to place a pin or use opt-in device GPS. Coordinates stay
+                in this browser and help test 200 m proximity duplicate alerts and the Hotspot Map.
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="photo">Photo evidence (optional)</label>
+              <div class="photo-controls">
+                <input
+                  id="photo"
+                  name="photo"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  aria-describedby="photoHelp"
+                >
+                <button type="button" id="removePhotoBtn" class="btn secondary small hidden">
+                  Remove photo
+                </button>
+              </div>
+              <div class="field-help" id="photoHelp">
+                JPEG, PNG, WebP, or GIF up to 8 MB. Photos are resized locally (EXIF metadata stripped)
+                and stored only in this browser—never uploaded to a server. Avoid faces or vehicle plates.
+              </div>
+              <div id="photoFeedback" class="field-status" aria-live="polite"></div>
+              <figure id="previewWrap" class="preview-wrap hidden">
+                <img id="preview" class="photo" alt="Selected civic issue photo preview">
+                <figcaption id="previewCaption" class="muted"></figcaption>
+              </figure>
+            </div>
+
+            <button type="submit" class="btn primary full-width">Submit report</button>
+            <div id="result" class="result-region" aria-live="polite"></div>
+          </form>
+        </div>
+
+        <aside class="card info-card" aria-label="How this prototype works">
+          <div class="eyebrow">How this demonstrator works</div>
+          <h3>Tier 1 + Tier 2 Local PWA Workflow</h3>
+          <ol class="steps-list">
+            <li>
+              <strong>Validate &amp; strip EXIF:</strong> Required fields are validated, optional
+              photos are compressed locally (EXIF stripped), and optional GPS/map pins are attached.
+            </li>
+            <li>
+              <strong>Generate reference ID:</strong> Each report receives a unique
+              <code>CP-YYYYMMDD-XXXXXX</code> tracking reference stored in the local database.
+            </li>
+            <li>
+              <strong>Text + GPS duplicate check:</strong> Compares category, Unicode/Hindi location
+              terms, and Haversine distance (&le; 200 m) against active reports. Advisory only.
+            </li>
+            <li>
+              <strong>Map &amp; Reviewer workflow:</strong> View pinned clusters in <em>Hotspot map</em>
+              and unlock the simulated <em>Reviewer console</em> to assign demo queues and log
+              timestamped status updates.
+            </li>
+          </ol>
+
+          <div class="mini-callout">
+            <strong>Installable PWA:</strong> Add CivicPulse AI to your phone home screen via your
+            browser menu (or the <em>Install App</em> button when available). App shell files cache
+            for offline viewing.
+          </div>
+
+          <div class="mini-callout">
+            <strong>Field research context:</strong>
+            Informed by preliminary community observations around Tilapata, near Roop Vaas Bypass
+            and All India Container Depot, Dadri, Uttar Pradesh (SEVA FIRST 2026 · REG-004).
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 2. MY REPORTS PANEL -->
+    <section id="panel-mine" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-mine" hidden>
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">Citizen tracking view</div>
+            <h2>My reports</h2>
+            <p class="muted">
+              Track reference IDs, GPS coordinates, current statuses, assigned demo queues,
+              reviewer notes, and timestamped status history stored in this browser.
+            </p>
+          </div>
+          <div class="head-actions">
+            <button type="button" class="btn secondary small" data-action="load-samples">
+              Load Tilapata samples
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-bar" aria-label="Filter my reports">
+          <div class="filter-item grow">
+            <label for="mineSearch" class="sr-only">Search reports by ID, location, or description</label>
+            <input
+              id="mineSearch"
+              type="search"
+              placeholder="Search by reference ID, location, or description..."
+            >
+          </div>
+          <div class="filter-item">
+            <label for="mineStatus" class="sr-only">Filter by status</label>
+            <select id="mineStatus">
+              <option value="">All statuses</option>
+              <option value="Submitted">Submitted</option>
+              <option value="Under Review">Under Review</option>
+              <option value="Assigned">Assigned</option>
+              <option value="Resolved">Resolved</option>
+            </select>
+          </div>
+          <div class="filter-item">
+            <label for="mineCategory" class="sr-only">Filter by category</label>
+            <select id="mineCategory">
+              <option value="">All categories</option>
+              <option value="Road damage">Road damage</option>
+              <option value="Waterlogging">Waterlogging</option>
+              <option value="Overflowing drain/sewer">Overflowing drain/sewer</option>
+              <option value="Streetlight issue">Streetlight issue</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="mineSummary" class="muted filter-summary" aria-live="polite"></div>
+        <div id="mineList" class="report-list"></div>
+      </div>
+    </section>
+
+    <!-- 3. HOTSPOT MAP PANEL -->
+    <section id="panel-map" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-map" hidden>
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">OpenStreetMap + Leaflet visualization</div>
+            <h2>Civic Hotspot Map</h2>
+            <p class="muted">
+              Visualizes pinned reports stored in this browser. Active reports within 200 m are
+              highlighted with translucent hotspot cluster rings to illustrate recurring local areas.
+            </p>
+          </div>
+          <div class="head-actions">
+            <button type="button" class="btn secondary small" data-action="load-samples">
+              Load Tilapata samples
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-bar" aria-label="Filter hotspot map">
+          <div class="filter-item">
+            <label for="mapStatus" class="sr-only">Filter map by status</label>
+            <select id="mapStatus">
+              <option value="">All statuses</option>
+              <option value="Submitted">Submitted</option>
+              <option value="Under Review">Under Review</option>
+              <option value="Assigned">Assigned</option>
+              <option value="Resolved">Resolved</option>
+            </select>
+          </div>
+          <div class="filter-item">
+            <label for="mapCategory" class="sr-only">Filter map by category</label>
+            <select id="mapCategory">
+              <option value="">All categories</option>
+              <option value="Road damage">Road damage</option>
+              <option value="Waterlogging">Waterlogging</option>
+              <option value="Overflowing drain/sewer">Overflowing drain/sewer</option>
+              <option value="Streetlight issue">Streetlight issue</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div id="mapSummary" class="muted" aria-live="polite"></div>
+        </div>
+
+        <div class="map-legend" aria-label="Map marker status legend">
+          <span><i class="dot dot-submitted"></i>Submitted</span>
+          <span><i class="dot dot-under-review"></i>Under Review</span>
+          <span><i class="dot dot-assigned"></i>Assigned</span>
+          <span><i class="dot dot-resolved"></i>Resolved</span>
+          <span><i class="dot dot-cluster"></i>200 m Active Cluster</span>
+        </div>
+
+        <div
+          id="hotspotMap"
+          class="leaflet-box hotspot-map"
+          aria-label="Interactive civic issue hotspot map"
+        ></div>
+      </div>
+    </section>
+
+    <!-- 4. REVIEWER CONSOLE PANEL -->
+    <section id="panel-review" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-review" hidden>
+      <!-- Simulated Reviewer Access Gate -->
+      <div id="reviewerGateCard" class="card">
+        <div class="eyebrow">Simulated reviewer access gate</div>
+        <h2>Unlock Reviewer Console (Demo)</h2>
+        <p class="muted">
+          To illustrate role separation between citizen reporting and administrative triage, enter
+          the demonstration passcode below. <strong>Honest limitation:</strong> this is a
+          browser-local workflow simulation—production role-based authentication requires a backend
+          server.
+        </p>
+        <div class="mini-callout">
+          <strong>Evaluator / Demo Passcode:</strong> <code>CIVIC2026</code>
+        </div>
+        <form id="reviewerLoginForm" class="gate-form" novalidate>
+          <div class="field">
+            <label for="reviewerPasscode">Demo passcode</label>
+            <input
+              id="reviewerPasscode"
+              type="password"
+              autocomplete="off"
+              placeholder="Enter CIVIC2026"
+              value=""
+            >
+          </div>
+          <div class="gate-actions">
+            <button type="submit" class="btn primary">Unlock Reviewer Console</button>
+            <button type="button" id="quickUnlockBtn" class="btn secondary">Quick Demo Unlock</button>
+          </div>
+          <div id="gateFeedback" class="result-region" aria-live="polite"></div>
+        </form>
+      </div>
+
+      <!-- Unlocked Reviewer Workspace -->
+      <div id="reviewerWorkspace" class="hidden">
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <div class="eyebrow">Supporting reviewer simulation</div>
+              <h2>Reviewer console</h2>
+              <p class="muted">
+                Inspect reports, duplicate flags, GPS pins, assign demo queues, add reviewer notes,
+                and log status changes in the local database. No external authority is notified.
+              </p>
+            </div>
+            <div class="head-actions">
+              <button type="button" id="lockReviewerBtn" class="btn secondary small">
+                Lock console
+              </button>
+            </div>
+          </div>
+
+          <div id="reviewStats" class="stats-grid" aria-label="Queue summary counts"></div>
+          <div id="reviewNotice" class="result-region" aria-live="polite"></div>
+
+          <div class="filter-bar" aria-label="Filter reviewer queue">
+            <div class="filter-item grow">
+              <label for="reviewSearch" class="sr-only">Search review queue</label>
+              <input
+                id="reviewSearch"
+                type="search"
+                placeholder="Search queue by ID, location, queue, or description..."
+              >
+            </div>
+            <div class="filter-item">
+              <label for="reviewStatus" class="sr-only">Filter queue by status</label>
+              <select id="reviewStatus">
+                <option value="">All statuses</option>
+                <option value="Submitted">Submitted</option>
+                <option value="Under Review">Under Review</option>
+                <option value="Assigned">Assigned</option>
+                <option value="Resolved">Resolved</option>
+              </select>
+            </div>
+            <div class="filter-item">
+              <label for="reviewCategory" class="sr-only">Filter queue by category</label>
+              <select id="reviewCategory">
+                <option value="">All categories</option>
+                <option value="Road damage">Road damage</option>
+                <option value="Waterlogging">Waterlogging</option>
+                <option value="Overflowing drain/sewer">Overflowing drain/sewer</option>
+                <option value="Streetlight issue">Streetlight issue</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <label class="checkbox-filter" for="reviewDupOnly">
+              <input id="reviewDupOnly" type="checkbox">
+              <span>Duplicates only</span>
+            </label>
+          </div>
+
+          <div id="reviewSummary" class="muted filter-summary" aria-live="polite"></div>
+          <div id="reviewQueue" class="report-list"></div>
+        </div>
+
+        <div class="card utility-card">
+          <div class="eyebrow">Local browser database &amp; demo tools</div>
+          <div class="utility-row">
+            <div class="storage-meter-wrap">
+              <div class="storage-label">
+                <span>Estimated local database usage</span>
+                <strong id="storageText">0 B / 5.00 MB</strong>
+              </div>
+              <div class="meter-track" role="progressbar" aria-label="Local storage usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="storageBarTrack">
+                <div class="meter-fill" id="storageBarFill" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <div class="utility-actions">
+              <button type="button" class="btn secondary small" data-action="load-samples">
+                Load Tilapata samples
+              </button>
+              <button type="button" class="btn secondary small" id="exportJsonBtn">
+                Export JSON
+              </button>
+              <label class="btn secondary small file-btn" for="importJsonInput">
+                Import JSON
+                <input id="importJsonInput" type="file" accept="application/json,.json" class="sr-only">
+              </label>
+              <button type="button" class="btn danger small" id="clearDataBtn">
+                Clear local data
+              </button>
+            </div>
+          </div>
+          <div id="clearConfirmBox" class="confirm-bar hidden" role="alertdialog" aria-label="Confirm clearing local demo data">
+            <span>Delete all reports stored in this browser? This cannot be undone.</span>
+            <div class="confirm-actions">
+              <button type="button" class="btn danger small" id="confirmClearBtn">Yes, clear all</button>
+              <button type="button" class="btn secondary small" id="cancelClearBtn">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    CivicPulse AI · SEVA FIRST Innovation Challenge 2026 (REG-004) · Vaibhav Shishodia · Installable Browser PWA Prototype
+  </footer>
+
+  <script
+    defer
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script defer src="js/constants.js"></script>
+  <script defer src="js/utils.js"></script>
+  <script defer src="js/geo.js"></script>
+  <script defer src="js/duplicate.js"></script>
+  <script defer src="js/media.js"></script>
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/map.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
