@@ -670,6 +670,7 @@
           String(processed.meta.sha256 || "").slice(0, 12) +
           ").";
         stopLiveCamera();
+        el("fixSubmitFeedback").innerHTML = "";
         renderFixAuthPreview();
       })
       .catch(function (err) {
@@ -693,6 +694,7 @@
           ", EXIF stripped, SHA-256: " +
           String(processed.meta.sha256 || "").slice(0, 12) +
           ").";
+        el("fixSubmitFeedback").innerHTML = "";
         renderFixAuthPreview();
       })
       .catch(function (err) {
@@ -707,6 +709,7 @@
     Geo.requestBrowserLocation()
       .then(function (coords) {
         fixCoords = coords;
+        el("fixSubmitFeedback").innerHTML = "";
         renderFixDistancePreview();
       })
       .catch(function (err) {
@@ -726,6 +729,7 @@
     if (!report) return;
     const meters = Number(simBtn.dataset.simMeters);
     fixCoords = Verify.simulateNearbyCoords(report.coords, meters);
+    el("fixSubmitFeedback").innerHTML = "";
     renderFixDistancePreview();
   });
 
