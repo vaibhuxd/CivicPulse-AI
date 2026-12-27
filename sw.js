@@ -1,5 +1,5 @@
-/* CivicPulse AI — Offline-first App Shell Service Worker (v5 Preloaded Demo Reports) */
-const CACHE_NAME = "civicpulse-pwa-v5";
+/* CivicPulse AI — Offline-first App Shell Service Worker (v6 Automated Vision & Location-Verified PWA) */
+const CACHE_NAME = "civicpulse-pwa-v6";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -12,6 +12,7 @@ const APP_SHELL = [
   "./js/utils.js",
   "./js/geo.js",
   "./js/verify.js",
+  "./js/vision.js",
   "./js/duplicate.js",
   "./js/media.js",
   "./js/storage.js",

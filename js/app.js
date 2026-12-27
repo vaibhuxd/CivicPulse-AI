@@ -5,6 +5,7 @@
   const Utils = window.CivicPulse.Utils;
   const Geo = window.CivicPulse.Geo;
   const Verify = window.CivicPulse.Verify;
+  const Vision = window.CivicPulse.Vision;
   const Duplicate = window.CivicPulse.Duplicate;
   const Media = window.CivicPulse.Media;
   const Storage = window.CivicPulse.Storage;
@@ -559,9 +560,26 @@
       return;
     }
     const auth = Verify.evaluateMediaAuthenticity(fixPhotoMeta, rows);
+    const report = rows.find(function (r) {
+      return r.id === activeFixReportId;
+    });
+    const origSig = report && report.photoMeta ? report.photoMeta.visualSig : null;
+    const dHashDist =
+      report && report.photoMeta && report.photoMeta.dHash && fixPhotoMeta.dHash
+        ? Verify.hammingDistanceHex(report.photoMeta.dHash, fixPhotoMeta.dHash)
+        : Infinity;
+    const vis = Vision.compareBeforeAfterImages(origSig, fixPhotoMeta.visualSig || null, {
+      dHashDistance: dHashDist
+    });
+
     const cls =
-      auth.decision === "PASS" ? "ok" : auth.decision === "FLAG_FOR_SUPERVISOR" ? "warn" : "err";
+      !vis.allowed || auth.decision === "HOLD_FOR_AUDIT"
+        ? "err"
+        : auth.decision === "FLAG_FOR_SUPERVISOR" || vis.requiresAudit
+          ? "warn"
+          : "ok";
     const items = auth.signals
+      .concat(vis.reasons || [])
       .map(function (s) {
         return "<li>" + Utils.esc(s) + "</li>";
       })
@@ -569,11 +587,13 @@
     el("fixAuthPreview").innerHTML =
       '<div class="msg ' +
       cls +
-      '"><strong>AI-Photo &amp; Authenticity Screen: ' +
+      '"><strong>Automated AI-Photo &amp; Visual Road Screen: ' +
+      Utils.esc(vis.verdict) +
+      " · Authenticity " +
       Utils.esc(auth.decision) +
       " (" +
       Math.round(auth.score * 100) +
-      "% advisory risk)</strong><ul>" +
+      "% risk)</strong><ul>" +
       items +
       '</ul><div class="muted" style="margin-top:4px">' +
       Utils.esc(auth.disclosure) +
@@ -719,6 +739,7 @@
       captureIntegrity: fixPhotoMeta ? fixPhotoMeta.captureIntegrity : "FILE_FALLBACK",
       sha256: fixPhotoMeta ? fixPhotoMeta.sha256 : "",
       dHash: fixPhotoMeta ? fixPhotoMeta.dHash : "",
+      visualSig: fixPhotoMeta ? fixPhotoMeta.visualSig : null,
       aiMarkerHits: fixPhotoMeta ? fixPhotoMeta.aiMarkerHits : [],
       originalWidth: fixPhotoMeta ? fixPhotoMeta.originalWidth : 0,
       originalHeight: fixPhotoMeta ? fixPhotoMeta.originalHeight : 0,
@@ -870,6 +891,13 @@
       Math.round((auth.score || 0) * 100) +
       "% risk) · " +
       Utils.esc(fix.captureIntegrity) +
+      (fix.visionCheck
+        ? "<br><strong>Visual Road Check:</strong> " +
+          Utils.esc(fix.visionCheck.verdict) +
+          (fix.visionCheck.bgSimilarity != null
+            ? " (background " + Math.round(fix.visionCheck.bgSimilarity * 100) + "% match)"
+            : "")
+        : "") +
       "<br><strong>Device &amp; Hash:</strong> <code>" +
       Utils.esc(fix.deviceId) +
       "</code> · <code>" +

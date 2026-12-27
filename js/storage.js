@@ -17,6 +17,10 @@
     typeof module !== "undefined" && module.exports
       ? require("./verify.js")
       : root.CivicPulse.Verify;
+  const Vision =
+    typeof module !== "undefined" && module.exports
+      ? require("./vision.js")
+      : root.CivicPulse.Vision;
 
   function sanitizeFixEvidence(rawFix) {
     if (!rawFix || typeof rawFix !== "object") return null;
@@ -57,6 +61,18 @@
               signals: Array.isArray(rawFix.authenticity.signals)
                 ? rawFix.authenticity.signals.map(String)
                 : []
+            }
+          : null,
+      visionCheck:
+        rawFix.visionCheck && typeof rawFix.visionCheck === "object"
+          ? {
+              verdict: String(rawFix.visionCheck.verdict || "NO_BASELINE_IMAGE"),
+              sameRoadStatus: String(rawFix.visionCheck.sameRoadStatus || "UNVERIFIED"),
+              bgSimilarity:
+                rawFix.visionCheck.bgSimilarity != null ? Number(rawFix.visionCheck.bgSimilarity) : null,
+              roadChangeScore:
+                rawFix.visionCheck.roadChangeScore != null ? Number(rawFix.visionCheck.roadChangeScore) : null,
+              summary: String(rawFix.visionCheck.summary || "")
             }
           : null,
       supervisorApproved: Boolean(rawFix.supervisorApproved),
@@ -437,8 +453,30 @@
         currentRows
       );
 
+      // 5. Automated Before-vs-After Visual Road & Same-Scene Assessment
+      const origSig = target.photoMeta && target.photoMeta.visualSig ? target.photoMeta.visualSig : null;
+      const fixSig = payload.visualSig || null;
+      const dHashDist =
+        target.photoMeta && target.photoMeta.dHash && payload.dHash
+          ? Verify.hammingDistanceHex(target.photoMeta.dHash, payload.dHash)
+          : Infinity;
+      const visionCheck = Vision.compareBeforeAfterImages(origSig, fixSig, {
+        dHashDistance: dHashDist
+      });
+      if (!visionCheck.allowed) {
+        return {
+          ok: false,
+          error: visionCheck.summary,
+          stage: "vision",
+          visionCheck: visionCheck,
+          rows: currentRows
+        };
+      }
+
       const needsSupervisorAudit =
-        geoCheck.requiresAudit || authCheck.decision !== "PASS";
+        geoCheck.requiresAudit ||
+        authCheck.decision !== "PASS" ||
+        visionCheck.requiresAudit;
       const nextStatus = needsSupervisorAudit ? "Pending Audit" : "Resolved";
       const cleanedNote = String((payload && payload.note) || "")
         .trim()
@@ -456,6 +494,7 @@
         distanceBand: geoCheck.band,
         capturedAt: iso,
         authenticity: authCheck,
+        visionCheck: visionCheck,
         supervisorApproved: !needsSupervisorAudit,
         note: cleanedNote
       });
@@ -472,6 +511,7 @@
         auditParts.push("Fix photo attached (original report had no GPS pin)");
       }
       auditParts.push("AI/authenticity: " + authCheck.decision + " (" + Math.round(authCheck.score * 100) + "% risk)");
+      auditParts.push("Visual check: " + visionCheck.verdict + (visionCheck.bgSimilarity != null ? " (bg " + Math.round(visionCheck.bgSimilarity * 100) + "%)" : ""));
       if (cleanedNote) auditParts.push("Note: " + cleanedNote);
 
       target.history.push({
@@ -494,6 +534,7 @@
         needsSupervisorAudit: needsSupervisorAudit,
         geoCheck: geoCheck,
         authCheck: authCheck,
+        visionCheck: visionCheck,
         report: target,
         rows: rows
       };

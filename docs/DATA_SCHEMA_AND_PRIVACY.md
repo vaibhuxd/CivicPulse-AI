@@ -1,8 +1,8 @@
 # CivicPulse AI — Data Schema, Workflow & Privacy Specification
 
-**Document Status:** Active Baseline (Tier 1 + Tier 2 Local PWA Prototype)  
-**Last Updated:** 26 December 2026  
-**Milestone Coverage:** Days 1–10 Exit Deliverable + Tier 2 Geospatial & PWA Extensions
+**Document Status:** Active Baseline (Tier 1 + Tier 2 Local PWA Prototype with Location-Verified Fix & Canvas Visual Check)  
+**Last Updated:** 27 December 2026  
+**Milestone Coverage:** Days 1–10 Exit Deliverable + Geospatial, Location-Verified Fix Closure & Automated Visual Check Extensions
 
 ---
 
@@ -73,25 +73,33 @@ All records are stored locally in the user's browser under `localStorage["civicp
 | `category` | `string` | Required; must match one of the 5 allowed taxonomy values. |
 | `description` | `string` | Required; trimmed non-empty text, max **500 characters**. |
 | `location` | `string` | Required; trimmed non-empty text (supports English and Unicode/Hindi Devanagari), max **160 characters**. |
+| `coords` | `object \| null` | Optional opt-in `{ lat, lng, accuracy, source }` validated strictly against WGS-84 bounds (`-90..90`, `-180..180`). |
 | `photo` | `string` | Optional; strictly validated against `/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i`. SVG and external URLs are rejected. |
-| `status` | `string` | Enum: `Submitted`, `Under Review`, `Assigned`, `Resolved`. |
+| `photoMeta` | `object \| null` | Compression stats, `sha256`, `dHash`, `aiMarkerHits`, and deterministic `visualSig` (luminance, contrast, sharpness, road roughness, top-45% background & bottom-55% road color histograms). |
+| `status` | `string` | Enum: `Submitted`, `Under Review`, `Assigned`, `Pending Audit`, `Resolved`. |
+| `assignee` | `string` | Optional demo assignment queue (`Unassigned`, `Road Maintenance (Demo)`, etc.). |
 | `created` / `updated` | `string` | ISO-8601 UTC timestamps. |
 | `history` | `array` | Append-only audit array recording `{ status, at, note }` for every transition. |
 | `reviewerNote` | `string` | Optional text, max **300 characters**. |
-| `duplicateCandidates` | `array` | Up to 3 active candidate references flagged at submission (`exact` or `similar` token overlap). |
-| `sample` | `boolean` | `true` only for explicitly loaded demo sample records; rendered with a `SAMPLE DATA` pill. |
+| `duplicateCandidates` | `array` | Up to 3 active candidate references flagged at submission (`exact`, `proximity` within 200 m, or `similar` token overlap). |
+| `fixEvidence` | `object \| null` | Bound fix verification dossier (`challengeId`, `deviceId`, `captureIntegrity`, `photo`, `sha256`, `dHash`, `coords`, `distanceMeters`, `distanceBand`, `authenticity`, `visionCheck`, `supervisorApproved`, `note`). |
+| `sample` | `boolean` | `true` only for clearly labelled Tilapata demo sample records (`SAMPLE DATA` pill). |
 
 ---
 
-## 3. Status Lifecycle
+## 3. Status Lifecycle & Location-Verified Closure Invariant
 
 ```text
-Submitted ──► Under Review ──► Assigned ──► Resolved
+Submitted ──► Under Review ──► Assigned ──► [Verify Fix On-Site] ──► Pending Audit (5–10 m / audit flag) ──► Resolved
+                                                    │
+                                                    └──► Resolved (<= 5 m + PASS authenticity + VERIFIED_FIXED visual check)
 ```
 
 - Every report enters at `Submitted`.
-- In Tier 1 (browser-local demo), the Reviewer Console simulates human triage transitions and logs each change into `history[]`.
-- Resolved reports are excluded from active duplicate-candidate flagging so recurring future faults at the same location are not suppressed by old closed tickets.
+- **No status-only closure:** Selecting `Resolved` in the triage dropdown is blocked unless `fixEvidence` is captured via a single-use 5-minute same-device challenge (`CHL-...` bound to `DEV-...`).
+- **Option 1 Two-Band GPS Policy:** `≤ 5 m` = `STRICT_PASS` (eligible for immediate `Resolved`), `5–10 m` = `GRAY_ZONE` (routed to `Pending Audit` for supervisor spot-check), `> 10 m` = `REJECTED`.
+- **Automated Visual Check (`js/vision.js`):** Evaluates fix image sharpness/exposure, rejects unchanged/identical photos (`NOT_FIXED_UNCHANGED`) or unrelated road backgrounds (`bgSimilarity < 0.42` → `INVALID_DIFFERENT_ROAD`), routes moderate matches (`0.42–0.65`) to `Pending Audit`, and verifies matching background + road-surface change as `VERIFIED_FIXED`.
+- **Separated Resolved Views:** Closed `Resolved` reports automatically move out of the Active list into a dedicated **Resolved** section in both *My Reports* and the *Reviewer Console*, and are excluded from future active duplicate alerts.
 
 ---
 

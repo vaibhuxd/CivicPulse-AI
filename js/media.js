@@ -13,6 +13,10 @@
     typeof module !== "undefined" && module.exports
       ? require("./verify.js")
       : root.CivicPulse.Verify;
+  const Vision =
+    typeof module !== "undefined" && module.exports
+      ? require("./vision.js")
+      : root.CivicPulse.Vision;
 
   function validateImageFile(file) {
     if (!file) {
@@ -150,6 +154,7 @@
 
     const safeUrl = Utils.sanitizePhotoDataUrl(outUrl);
     const dHash = computeCanvasDHash(canvas);
+    const visualSig = Vision.extractCanvasVisualSignature(canvas);
     return Verify.sha256Hex(safeUrl).then(function (sha) {
       return {
         dataUrl: safeUrl,
@@ -162,7 +167,8 @@
             compressed: true,
             exifStripped: true,
             sha256: sha,
-            dHash: dHash
+            dHash: dHash,
+            visualSig: visualSig
           },
           extraMeta || {}
         )
