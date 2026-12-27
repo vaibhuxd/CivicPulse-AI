@@ -29,7 +29,8 @@ CivicPulse AI is an installable mobile-first Progressive Web App (PWA) prototype
 | **Collision-Resistant Reference IDs** | **Implemented** | Generates unique `CP-YYYYMMDD-XXXXXX` IDs via `crypto.getRandomValues` with one-click **Copy ID**. |
 | **Rule-Based Text + Geospatial Duplicate Heuristic** | **Implemented** | Combines exact Unicode-normalized text (English, Hinglish & Hindi/Devanagari `\p{L}\p{M}\p{N}`), Jaccard token overlap, and Haversine GPS proximity (`<= 200 m`) on active (non-`Resolved`) same-category reports. Persists flags for human verification. |
 | **Local Simulated Database & Demo Reviewer Gate** | **Implemented** | Structured `localStorage` data store (`civicpulse_stage2_v1`, backward-compatible migration), demo Reviewer gate (`CIVIC2026` workflow simulation), status progression (`Submitted → Under Review → Assigned → Resolved`), demo assignment queues, reviewer notes, timestamped audit `history[]`, Tilapata sample dataset, JSON export & import, storage usage meter, and confirmed reset. |
-| **Automated Unit & Lifecycle Test Suite** | **Implemented** | **19 / 19** zero-dependency Node tests (`node --test tests/*.test.js`) + dated browser QA log (`docs/VERIFICATION_LOG.md`). |
+| **Location-Verified Fix Closure & AI-Photo Screening** | **Implemented (Local Sim)** | Blocks dropdown-only `Resolved` closure; issues a 5-min same-device capture challenge; supports live camera capture (`getUserMedia`) + fallback; enforces Option 1 GPS tolerances (`≤ 5 m` strict pass, `5–10 m` `Pending Audit` supervisor check, `> 10 m` reject); runs client-side `SHA-256` + `dHash` photo replay detection & raw AI-generator/C2PA header screening; preserves side-by-side Before/After dossier under `reference_id`. |
+| **Automated Unit & Lifecycle Test Suite** | **Implemented** | **23 / 23** zero-dependency Node tests (`node --test tests/*.test.js`) + dated browser QA log (`docs/VERIFICATION_LOG.md`). |
 | **Remote Cloud Database & Server-Side Auth (RBAC)** | **Planned (Next Cloud Increment)** | Multi-device synchronization, server-enforced Reviewer authentication, and cloud object storage. |
 | **Evaluated AI Category & Severity Assistance** | **Planned (Tier 3 Research)** | Server-side AI classification & preliminary severity scoring with deterministic rule-based fallback and published test-set accuracy metrics. |
 | **Direct Municipal / Government Integration** | **Not Started** | Deferred until a formal civic/municipal pilot partner is established. |
@@ -49,20 +50,23 @@ CivicPulse-AI/
 │   ├── constants.js                  # Taxonomy, statuses, demo queues, limits, Tilapata sample dataset
 │   ├── utils.js                      # Escaping, raster Data URL sanitizer, Unicode normalizer, IDs, validation
 │   ├── geo.js                        # Coordinate validation, Haversine distance, Browser Geolocation wrapper
+│   ├── verify.js                     # Same-device challenge, Option 1 5m/10m GPS policy & AI-photo/replay screening
 │   ├── duplicate.js                  # Rule-based exact + 200 m GPS proximity + Jaccard token duplicate check
 │   ├── media.js                      # Image type/size check + local Canvas resize & EXIF stripping
 │   ├── storage.js                    # Local browser database layer, v1 migration, audit history, JSON export/import
 │   ├── map.js                        # Leaflet / OpenStreetMap pin picker & Hotspot Map with offline fallback
 │   └── app.js                        # Accessible tab controller, PWA install prompt, demo reviewer gate & UI bindings
-├── tests/                            # 19 automated Node unit & lifecycle tests (zero external packages)
+├── tests/                            # 23 automated Node unit & lifecycle tests (zero external packages)
 │   ├── utils.test.js
 │   ├── geo.test.js
+│   ├── verify.test.js
 │   ├── duplicate.test.js
 │   ├── storage.test.js
 │   └── workflow.test.js
 ├── docs/
 │   ├── PROJECT_AUDIT.md              # Full handover audit, version map, consistency matrix & roadmap
 │   ├── DATA_SCHEMA_AND_PRIVACY.md    # Formal report schema, geospatial rules & privacy specification
+│   ├── LOCATION_VERIFIED_REVIEW_ARCHITECTURE.md # Target Tier 3+ municipal verification architecture blueprint
 │   └── VERIFICATION_LOG.md           # Dated automated & live browser QA evidence log
 ├── LICENSE                           # MIT License
 └── README.md

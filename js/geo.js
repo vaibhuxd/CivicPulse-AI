@@ -31,7 +31,7 @@
       coords.accuracy != null && Number.isFinite(Number(coords.accuracy)) && Number(coords.accuracy) >= 0
         ? Math.round(Number(coords.accuracy))
         : null;
-    const allowedSources = ["gps", "map-pin", "sample"];
+    const allowedSources = ["gps", "map-pin", "sample", "gps-demo"];
     const source = allowedSources.includes(coords.source) ? coords.source : "map-pin";
     return { lat: lat, lng: lng, accuracy: accuracy, source: source };
   }

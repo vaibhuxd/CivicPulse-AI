@@ -39,12 +39,14 @@
 
   <main id="main-content" class="container">
     <aside class="disclosure" aria-label="Prototype disclosure">
-      <strong>Prototype disclosure (Tier 1 + Tier 2 PWA):</strong>
-      This installable browser prototype includes opt-in GPS / OpenStreetMap Leaflet pinning, a
-      Hotspot Map, local photo compression with EXIF stripping, a rule-based text + proximity
-      duplicate heuristic, and a simulated local database (<code>localStorage</code>) with a demo
-      reviewer gate. It does <strong>not</strong> sync across devices via a remote server, run
-      production AI models, or contact municipal authorities.
+      <strong>Prototype disclosure (Browser PWA Prototype):</strong>
+      This installable PWA demonstrates opt-in GPS / OpenStreetMap Leaflet pinning, a Civic Hotspot
+      Map, local photo compression with EXIF stripping, a text + 200 m proximity duplicate check,
+      and <strong>location-verified fix closure</strong> (blocks status-only closure, enforces
+      &le; 5 m strict pass / 5–10 m supervisor audit / &gt; 10 m reject, same-device capture
+      challenge, and client-side AI-photo provenance/replay screening). Data stays in this browser
+      (<code>localStorage</code>); remote cloud sync, hardware attestation, server ML models, and
+      municipal authority notifications remain planned future phases.
     </aside>
 
     <div id="storageAlert" class="msg warn hidden" role="alert"></div>
@@ -290,6 +292,7 @@
               <option value="Submitted">Submitted</option>
               <option value="Under Review">Under Review</option>
               <option value="Assigned">Assigned</option>
+              <option value="Pending Audit">Pending Audit</option>
               <option value="Resolved">Resolved</option>
             </select>
           </div>
@@ -338,6 +341,7 @@
               <option value="Submitted">Submitted</option>
               <option value="Under Review">Under Review</option>
               <option value="Assigned">Assigned</option>
+              <option value="Pending Audit">Pending Audit</option>
               <option value="Resolved">Resolved</option>
             </select>
           </div>
@@ -359,6 +363,7 @@
           <span><i class="dot dot-submitted"></i>Submitted</span>
           <span><i class="dot dot-under-review"></i>Under Review</span>
           <span><i class="dot dot-assigned"></i>Assigned</span>
+          <span><i class="dot dot-pending-audit"></i>Pending Audit</span>
           <span><i class="dot dot-resolved"></i>Resolved</span>
           <span><i class="dot dot-cluster"></i>200 m Active Cluster</span>
         </div>
@@ -407,14 +412,98 @@
 
       <!-- Unlocked Reviewer Workspace -->
       <div id="reviewerWorkspace" class="hidden">
+        <div id="fixVerifyCard" class="card verify-card hidden" aria-label="On-site fix verification workflow">
+          <div class="section-head">
+            <div>
+              <div class="eyebrow">Location-Verified Fix Closure · Option 1 Policy (&le; 5 m Auto-Pass · 5–10 m Audit · &gt; 10 m Reject)</div>
+              <h2>Verify Fix On-Site — <code id="fixRefId"></code></h2>
+              <p class="muted" id="fixCaseMeta"></p>
+            </div>
+            <button type="button" id="closeFixVerifyBtn" class="btn secondary small">Cancel</button>
+          </div>
+
+          <div class="mini-callout" id="fixChallengeBanner"></div>
+
+          <div class="verify-grid">
+            <div class="verify-col">
+              <h3>1. Capture Fix Photo (Same Device)</h3>
+              <p class="muted">
+                Anyone on-site (engineer, field worker, or assistant) may take this photo on this
+                authenticated device; the reviewer does not need to be in the frame.
+              </p>
+              <div class="geo-actions">
+                <button type="button" id="startCamBtn" class="btn primary small">Start Live Camera</button>
+                <button type="button" id="snapCamBtn" class="btn primary small hidden">Snap Live Photo</button>
+                <button type="button" id="stopCamBtn" class="btn secondary small hidden">Stop Camera</button>
+              </div>
+              <video id="liveCamVideo" class="live-video hidden" autoplay playsinline muted></video>
+
+              <div class="field">
+                <label for="fixPhotoInput">Or capture / attach via device camera fallback</label>
+                <input
+                  id="fixPhotoInput"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  capture="environment"
+                >
+                <div class="field-help">
+                  Direct live stream is logged as <code>LIVE_CAMERA</code>; file/camera picker fallback is logged transparently as <code>FILE_FALLBACK</code>.
+                </div>
+              </div>
+
+              <figure id="fixPreviewWrap" class="preview-wrap hidden">
+                <img id="fixPreviewImg" class="photo" alt="Captured on-site fix evidence preview">
+                <figcaption id="fixPreviewCaption" class="muted"></figcaption>
+              </figure>
+              <div id="fixAuthPreview" aria-live="polite"></div>
+            </div>
+
+            <div class="verify-col">
+              <h3>2. Verify On-Site GPS Location</h3>
+              <p class="muted" id="fixOrigCoordsText"></p>
+              <div class="geo-actions">
+                <button type="button" id="fixGpsBtn" class="btn primary small">Capture Live On-Site GPS</button>
+              </div>
+
+              <div class="demo-gps-strip">
+                <span class="muted"><strong>Remote Evaluator Demo GPS</strong> (labelled <code>gps-demo</code> in audit log):</span>
+                <div class="geo-actions" style="margin-top:6px">
+                  <button type="button" class="btn secondary small" data-sim-meters="2.8">Test 2.8 m (&le;5 m Pass)</button>
+                  <button type="button" class="btn secondary small" data-sim-meters="7.4">Test 7.4 m (5–10 m Audit)</button>
+                  <button type="button" class="btn secondary small" data-sim-meters="24">Test 24 m (&gt;10 m Reject)</button>
+                </div>
+              </div>
+
+              <div id="fixDistanceReadout" class="result-region" aria-live="polite"></div>
+
+              <div class="field">
+                <label for="fixNoteInput">Resolution note (optional)</label>
+                <input
+                  id="fixNoteInput"
+                  type="text"
+                  maxlength="300"
+                  placeholder="e.g. Cleared choked drain culvert; standing water drained"
+                >
+              </div>
+
+              <div class="gate-actions">
+                <button type="button" id="submitFixBtn" class="btn primary">Submit Location-Verified Fix</button>
+                <button type="button" id="cancelFixBtn2" class="btn secondary">Cancel</button>
+              </div>
+              <div id="fixSubmitFeedback" class="result-region" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+
         <div class="card">
           <div class="section-head">
             <div>
               <div class="eyebrow">Supporting reviewer simulation</div>
               <h2>Reviewer console</h2>
               <p class="muted">
-                Inspect reports, duplicate flags, GPS pins, assign demo queues, add reviewer notes,
-                and log status changes in the local database. No external authority is notified.
+                Office triage (<em>Submitted → Under Review → Assigned</em>) can be saved directly.
+                Marking a case <strong>Fixed / Resolved</strong> requires <strong>Verify Fix On-Site</strong>
+                (same-device photo + GPS tolerance check + AI-photo screening).
               </p>
             </div>
             <div class="head-actions">
@@ -521,6 +610,7 @@
   <script defer src="js/constants.js"></script>
   <script defer src="js/utils.js"></script>
   <script defer src="js/geo.js"></script>
+  <script defer src="js/verify.js"></script>
   <script defer src="js/duplicate.js"></script>
   <script defer src="js/media.js"></script>
   <script defer src="js/storage.js"></script>

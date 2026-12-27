@@ -8,6 +8,7 @@
     Submitted: "#1c6fb5",
     "Under Review": "#c77d00",
     Assigned: "#087e83",
+    "Pending Audit": "#7c3aed",
     Resolved: "#1a874a"
   };
 

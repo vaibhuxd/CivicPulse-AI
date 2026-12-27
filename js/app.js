@@ -4,12 +4,14 @@
   const Constants = window.CivicPulse.Constants;
   const Utils = window.CivicPulse.Utils;
   const Geo = window.CivicPulse.Geo;
+  const Verify = window.CivicPulse.Verify;
   const Duplicate = window.CivicPulse.Duplicate;
   const Media = window.CivicPulse.Media;
   const Storage = window.CivicPulse.Storage;
   const MapUI = window.CivicPulse.Map;
 
   const store = Storage.createReportStore();
+  const deviceId = Verify.getOrCreateDeviceId();
   const initialLoad = store.load();
   let rows = initialLoad.rows;
   let pendingPhoto = "";
@@ -17,6 +19,14 @@
   let pendingCoords = null;
   let deferredInstallPrompt = null;
   let activeTab = "report";
+
+  // On-site fix verification state
+  let activeFixReportId = null;
+  let activeChallenge = null;
+  let fixPhotoDataUrl = "";
+  let fixPhotoMeta = null;
+  let fixCoords = null;
+  let activeCameraStream = null;
 
   const el = function (id) {
     return document.getElementById(id);
@@ -29,11 +39,13 @@
     typeof navigator !== "undefined" &&
     "serviceWorker" in navigator &&
     window.location &&
-    (window.location.protocol === "https:" || window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")
+    (window.location.protocol === "https:" ||
+      window.location.hostname === "127.0.0.1" ||
+      window.location.hostname === "localhost")
   ) {
     window.addEventListener("load", function () {
       navigator.serviceWorker.register("./sw.js").catch(function () {
-        // Non-blocking: app works identically without Service Worker
+        // Non-blocking
       });
     });
   }
@@ -95,6 +107,7 @@
   const tabPanels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
 
   function activateTab(tabName, moveFocus) {
+    if (tabName !== "review") stopLiveCamera();
     activeTab = tabName;
     tabButtons.forEach(function (btn) {
       const active = btn.dataset.tab === tabName;
@@ -200,7 +213,7 @@
   });
 
   /* ------------------------------------------------------------------
-   * Character Counters & Photo Handling
+   * Character Counters & Citizen Photo Handling
    * ------------------------------------------------------------------ */
   function updateCounters() {
     el("descCount").textContent =
@@ -239,7 +252,7 @@
     }
 
     el("photoFeedback").innerHTML =
-      '<div class="muted">Validating and resizing photo locally...</div>';
+      '<div class="muted">Validating, scanning metadata, and resizing photo locally...</div>';
 
     Media.compressImageFile(file)
       .then(function (processed) {
@@ -254,14 +267,24 @@
               Utils.formatBytes(processed.meta.originalBytes) +
               " -> " +
               Utils.formatBytes(processed.meta.storedBytes) +
-              ", EXIF metadata stripped; not uploaded)."
+              ", EXIF stripped, SHA-256: " +
+              String(processed.meta.sha256 || "").slice(0, 10) +
+              ")."
             : "Processed locally (" +
               Utils.formatBytes(processed.meta.storedBytes) +
-              " stored, EXIF metadata stripped; not uploaded)."
-          : "Local preview (" +
-            Utils.formatBytes(processed.meta.storedBytes) +
-            "; not uploaded).";
-        el("photoFeedback").innerHTML = "";
+              " stored, EXIF stripped, SHA-256: " +
+              String(processed.meta.sha256 || "").slice(0, 10) +
+              ")."
+          : "Local preview (" + Utils.formatBytes(processed.meta.storedBytes) + "; not uploaded).";
+
+        if (processed.meta.aiMarkerHits && processed.meta.aiMarkerHits.length > 0) {
+          el("photoFeedback").innerHTML =
+            '<div class="msg warn"><strong>Advisory photo notice:</strong> ' +
+            Utils.esc(processed.meta.aiMarkerHits.join("; ")) +
+            " detected in image header. Human reviewer will be alerted.</div>";
+        } else {
+          el("photoFeedback").innerHTML = "";
+        }
       })
       .catch(function (err) {
         clearPendingPhoto(false);
@@ -413,6 +436,7 @@
     } catch (_) {
       // ignore
     }
+    if (!unlocked) closeFixVerification();
     syncReviewerGate();
   }
 
@@ -430,7 +454,9 @@
       el("gateFeedback").innerHTML = "";
       setReviewerUnlocked(true);
       el("reviewNotice").innerHTML =
-        '<div class="msg ok">Demo Reviewer Console unlocked for this browser session.</div>';
+        '<div class="msg ok">Demo Reviewer Console unlocked for this browser session (Device ID: <code>' +
+        Utils.esc(deviceId) +
+        "</code>).</div>";
       renderAll();
     } else {
       el("gateFeedback").innerHTML =
@@ -442,7 +468,9 @@
     el("gateFeedback").innerHTML = "";
     setReviewerUnlocked(true);
     el("reviewNotice").innerHTML =
-      '<div class="msg ok">Demo Reviewer Console unlocked for this browser session.</div>';
+      '<div class="msg ok">Demo Reviewer Console unlocked for this browser session (Device ID: <code>' +
+      Utils.esc(deviceId) +
+      "</code>).</div>";
     renderAll();
   });
 
@@ -451,7 +479,278 @@
   });
 
   /* ------------------------------------------------------------------
-   * Filtering & Rendering
+   * On-Site Fix Verification Flow (Same-Device Challenge + GPS + AI Check)
+   * ------------------------------------------------------------------ */
+  function stopLiveCamera() {
+    if (activeCameraStream) {
+      activeCameraStream.getTracks().forEach(function (t) {
+        t.stop();
+      });
+      activeCameraStream = null;
+    }
+    const video = el("liveCamVideo");
+    if (video) {
+      video.srcObject = null;
+      video.classList.add("hidden");
+    }
+    if (el("snapCamBtn")) el("snapCamBtn").classList.add("hidden");
+    if (el("stopCamBtn")) el("stopCamBtn").classList.add("hidden");
+  }
+
+  function closeFixVerification() {
+    stopLiveCamera();
+    activeFixReportId = null;
+    activeChallenge = null;
+    fixPhotoDataUrl = "";
+    fixPhotoMeta = null;
+    fixCoords = null;
+    if (el("fixVerifyCard")) el("fixVerifyCard").classList.add("hidden");
+  }
+
+  function openFixVerification(reportId) {
+    const report = rows.find(function (r) {
+      return r.id === reportId;
+    });
+    if (!report) return;
+
+    stopLiveCamera();
+    activeFixReportId = report.id;
+    activeChallenge = Verify.createVerificationChallenge(report.id, deviceId);
+    fixPhotoDataUrl = "";
+    fixPhotoMeta = null;
+    fixCoords = null;
+
+    el("fixRefId").textContent = report.id;
+    el("fixCaseMeta").textContent = report.category + " · " + report.location;
+    el("fixChallengeBanner").innerHTML =
+      "<strong>Active Same-Device Capture Challenge:</strong> <code>" +
+      Utils.esc(activeChallenge.challengeId) +
+      "</code> bound to device <code>" +
+      Utils.esc(deviceId) +
+      "</code> (single-use, expires in 5 min).";
+
+    el("fixOrigCoordsText").innerHTML = Geo.isValidCoords(report.coords)
+      ? "<strong>Original report GPS:</strong> <code>" +
+        Utils.esc(Geo.formatCoords(report.coords)) +
+        "</code>"
+      : "<strong>Original report had no GPS pin:</strong> fix photo will still be logged and routed to <em>Pending Audit</em> for supervisor verification.";
+
+    el("fixPhotoInput").value = "";
+    el("fixPreviewWrap").classList.add("hidden");
+    el("fixPreviewImg").removeAttribute("src");
+    el("fixPreviewCaption").textContent = "";
+    el("fixAuthPreview").innerHTML = "";
+    el("fixDistanceReadout").innerHTML = "";
+    el("fixNoteInput").value = "";
+    el("fixSubmitFeedback").innerHTML = "";
+
+    el("fixVerifyCard").classList.remove("hidden");
+    el("fixVerifyCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function renderFixAuthPreview() {
+    if (!fixPhotoMeta) {
+      el("fixAuthPreview").innerHTML = "";
+      return;
+    }
+    const auth = Verify.evaluateMediaAuthenticity(fixPhotoMeta, rows);
+    const cls =
+      auth.decision === "PASS" ? "ok" : auth.decision === "FLAG_FOR_SUPERVISOR" ? "warn" : "err";
+    const items = auth.signals
+      .map(function (s) {
+        return "<li>" + Utils.esc(s) + "</li>";
+      })
+      .join("");
+    el("fixAuthPreview").innerHTML =
+      '<div class="msg ' +
+      cls +
+      '"><strong>AI-Photo &amp; Authenticity Screen: ' +
+      Utils.esc(auth.decision) +
+      " (" +
+      Math.round(auth.score * 100) +
+      "% advisory risk)</strong><ul>" +
+      items +
+      '</ul><div class="muted" style="margin-top:4px">' +
+      Utils.esc(auth.disclosure) +
+      "</div></div>";
+  }
+
+  function renderFixDistancePreview() {
+    const report = rows.find(function (r) {
+      return r.id === activeFixReportId;
+    });
+    if (!report || !fixCoords) {
+      el("fixDistanceReadout").innerHTML = "";
+      return;
+    }
+    const geoCheck = Verify.evaluateLocationTolerance(report.coords, fixCoords);
+    const cls =
+      geoCheck.band === "STRICT_PASS"
+        ? "ok"
+        : geoCheck.allowed
+          ? "warn"
+          : "err";
+    el("fixDistanceReadout").innerHTML =
+      '<div class="msg ' +
+      cls +
+      '"><strong>' +
+      Utils.esc(geoCheck.band) +
+      ":</strong> " +
+      Utils.esc(geoCheck.message) +
+      "<br><code>" +
+      Utils.esc(Geo.formatCoords(fixCoords)) +
+      "</code> (" +
+      Utils.esc(fixCoords.source) +
+      ")</div>";
+  }
+
+  el("closeFixVerifyBtn").addEventListener("click", closeFixVerification);
+  el("cancelFixBtn2").addEventListener("click", closeFixVerification);
+
+  el("startCamBtn").addEventListener("click", function () {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+      el("fixAuthPreview").innerHTML =
+        '<div class="msg warn">Live camera API is unavailable in this browser. Use the camera/file fallback picker below.</div>';
+      return;
+    }
+    navigator.mediaDevices
+      .getUserMedia({ video: { facingMode: "environment" }, audio: false })
+      .then(function (stream) {
+        activeCameraStream = stream;
+        const video = el("liveCamVideo");
+        video.srcObject = stream;
+        video.classList.remove("hidden");
+        el("snapCamBtn").classList.remove("hidden");
+        el("stopCamBtn").classList.remove("hidden");
+      })
+      .catch(function () {
+        el("fixAuthPreview").innerHTML =
+          '<div class="msg warn">Could not access live webcam/camera (permission denied or no camera hardware). Use the file/camera fallback picker below — it will be logged transparently as <code>FILE_FALLBACK</code>.</div>';
+      });
+  });
+
+  el("stopCamBtn").addEventListener("click", stopLiveCamera);
+
+  el("snapCamBtn").addEventListener("click", function () {
+    Media.captureVideoFrame(el("liveCamVideo"))
+      .then(function (processed) {
+        fixPhotoDataUrl = processed.dataUrl;
+        fixPhotoMeta = processed.meta;
+        el("fixPreviewImg").src = fixPhotoDataUrl;
+        el("fixPreviewWrap").classList.remove("hidden");
+        el("fixPreviewCaption").textContent =
+          "Live camera capture (" +
+          Utils.formatBytes(processed.meta.storedBytes) +
+          ", SHA-256: " +
+          String(processed.meta.sha256 || "").slice(0, 12) +
+          ").";
+        stopLiveCamera();
+        renderFixAuthPreview();
+      })
+      .catch(function (err) {
+        el("fixAuthPreview").innerHTML =
+          '<div class="msg warn">' + Utils.esc(err.message || "Capture failed.") + "</div>";
+      });
+  });
+
+  el("fixPhotoInput").addEventListener("change", function (event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    Media.compressImageFile(file)
+      .then(function (processed) {
+        fixPhotoDataUrl = processed.dataUrl;
+        fixPhotoMeta = processed.meta;
+        el("fixPreviewImg").src = fixPhotoDataUrl;
+        el("fixPreviewWrap").classList.remove("hidden");
+        el("fixPreviewCaption").textContent =
+          "Fix evidence ready (" +
+          Utils.formatBytes(processed.meta.storedBytes) +
+          ", EXIF stripped, SHA-256: " +
+          String(processed.meta.sha256 || "").slice(0, 12) +
+          ").";
+        renderFixAuthPreview();
+      })
+      .catch(function (err) {
+        el("fixAuthPreview").innerHTML =
+          '<div class="msg err">' + Utils.esc(err.message || "Invalid fix photo.") + "</div>";
+      });
+  });
+
+  el("fixGpsBtn").addEventListener("click", function () {
+    el("fixDistanceReadout").innerHTML =
+      '<div class="muted">Reading live on-site GPS coordinates...</div>';
+    Geo.requestBrowserLocation()
+      .then(function (coords) {
+        fixCoords = coords;
+        renderFixDistancePreview();
+      })
+      .catch(function (err) {
+        el("fixDistanceReadout").innerHTML =
+          '<div class="msg warn">' +
+          Utils.esc(err.message || "GPS unavailable.") +
+          " Remote evaluators can use the labelled Demo GPS test buttons below.</div>";
+      });
+  });
+
+  el("fixVerifyCard").addEventListener("click", function (event) {
+    const simBtn = event.target.closest("[data-sim-meters]");
+    if (!simBtn) return;
+    const report = rows.find(function (r) {
+      return r.id === activeFixReportId;
+    });
+    if (!report) return;
+    const meters = Number(simBtn.dataset.simMeters);
+    fixCoords = Verify.simulateNearbyCoords(report.coords, meters);
+    renderFixDistancePreview();
+  });
+
+  el("submitFixBtn").addEventListener("click", function () {
+    if (!activeFixReportId || !activeChallenge) return;
+    const res = store.submitFixEvidence(rows, activeFixReportId, {
+      challenge: activeChallenge,
+      deviceId: deviceId,
+      photo: fixPhotoDataUrl,
+      coords: fixCoords,
+      captureIntegrity: fixPhotoMeta ? fixPhotoMeta.captureIntegrity : "FILE_FALLBACK",
+      sha256: fixPhotoMeta ? fixPhotoMeta.sha256 : "",
+      dHash: fixPhotoMeta ? fixPhotoMeta.dHash : "",
+      aiMarkerHits: fixPhotoMeta ? fixPhotoMeta.aiMarkerHits : [],
+      originalWidth: fixPhotoMeta ? fixPhotoMeta.originalWidth : 0,
+      originalHeight: fixPhotoMeta ? fixPhotoMeta.originalHeight : 0,
+      fileName: fixPhotoMeta ? fixPhotoMeta.fileName : "",
+      note: el("fixNoteInput").value
+    });
+
+    if (!res.ok) {
+      el("fixSubmitFeedback").innerHTML =
+        '<div class="msg err"><strong>Verification blocked:</strong> ' +
+        Utils.esc(res.error) +
+        "</div>";
+      return;
+    }
+
+    rows = res.rows;
+    const savedId = activeFixReportId;
+    closeFixVerification();
+
+    el("reviewNotice").innerHTML = res.needsSupervisorAudit
+      ? '<div class="msg warn"><strong>Routed to Pending Audit:</strong> <code>' +
+        Utils.esc(savedId) +
+        "</code> fix evidence attached (" +
+        Utils.esc(res.geoCheck.band) +
+        ", AI/authenticity: " +
+        Utils.esc(res.authCheck.decision) +
+        "). Review Before/After photos below to approve or request recapture.</div>"
+      : '<div class="msg ok"><strong>Verified Fixed!</strong> <code>' +
+        Utils.esc(savedId) +
+        "</code> passed strict on-site location (" +
+        res.geoCheck.distanceMeters +
+        " m &le; 5 m) and authenticity checks, and is now marked <strong>Resolved</strong>.</div>";
+    renderAll();
+  });
+
+  /* ------------------------------------------------------------------
+   * Filtering & Rendering (Including Side-by-Side Before/After Dossier)
    * ------------------------------------------------------------------ */
   function filterRows(sourceRows, filters) {
     const query = String(filters.search || "").trim().toLowerCase();
@@ -503,10 +802,85 @@
     );
   }
 
+  function renderBeforeAfterDossier(r, isReviewer) {
+    const fix = r.fixEvidence;
+    if (!fix) return "";
+    const origPhoto = Utils.sanitizePhotoDataUrl(r.photo);
+    const fixPhoto = Utils.sanitizePhotoDataUrl(fix.photo);
+    const auth = fix.authenticity || { decision: "PASS", score: 0 };
+
+    const distBadge =
+      fix.distanceMeters != null
+        ? fix.distanceMeters +
+          " m (" +
+          (fix.distanceBand === "STRICT_PASS" ? "Strict Pass ≤5 m" : "±5–10 m Tolerance") +
+          ")"
+        : "Original had no GPS pin";
+
+    const auditBar =
+      isReviewer && r.status === "Pending Audit"
+        ? '<div class="audit-action-bar"><span><strong>Supervisor Spot-Check Required:</strong> Compare Before &amp; After photos, distance (' +
+          Utils.esc(distBadge) +
+          "), and AI/authenticity (" +
+          Utils.esc(auth.decision) +
+          " · " +
+          Math.round((auth.score || 0) * 100) +
+          '% risk).</span><div class="review-btn-group">' +
+          '<button type="button" class="btn primary small" data-audit-approve="' +
+          Utils.esc(r.id) +
+          '">Approve Fix -> Resolved</button>' +
+          '<button type="button" class="btn danger small" data-audit-reject="' +
+          Utils.esc(r.id) +
+          '">Reject &amp; Request Recapture</button>' +
+          "</div></div>"
+        : "";
+
+    return (
+      '<div class="dossier-grid" aria-label="Before and After verification dossier for ' +
+      Utils.esc(r.id) +
+      '">' +
+      '<div class="dossier-pane"><div class="dossier-label">Before · Original Report (' +
+      Utils.esc(r.id) +
+      ")</div>" +
+      (origPhoto
+        ? '<img class="photo" src="' + origPhoto + '" alt="Original reported issue photo">'
+        : '<div class="muted">No photo attached on initial report.</div>') +
+      '<div class="muted" style="margin-top:6px">' +
+      (Geo.isValidCoords(r.coords)
+        ? "GPS: " + Utils.esc(Geo.formatCoords(r.coords))
+        : "Manual location only") +
+      " · " +
+      Utils.esc(Utils.formatDateTime(r.created)) +
+      "</div></div>" +
+      '<div class="dossier-pane"><div class="dossier-label">After · Location-Verified Fix Evidence</div>' +
+      (fixPhoto
+        ? '<img class="photo" src="' + fixPhoto + '" alt="Verified on-site fix photo">'
+        : "") +
+      '<div class="muted" style="margin-top:6px">' +
+      "<strong>Distance:</strong> " +
+      Utils.esc(distBadge) +
+      "<br><strong>AI/Authenticity:</strong> " +
+      Utils.esc(auth.decision) +
+      " (" +
+      Math.round((auth.score || 0) * 100) +
+      "% risk) · " +
+      Utils.esc(fix.captureIntegrity) +
+      "<br><strong>Device &amp; Hash:</strong> <code>" +
+      Utils.esc(fix.deviceId) +
+      "</code> · <code>" +
+      Utils.esc(String(fix.sha256 || "").slice(0, 12)) +
+      "</code>" +
+      (fix.coords && fix.coords.source === "gps-demo" ? " · <em>Demo GPS</em>" : "") +
+      "</div></div></div>" +
+      auditBar
+    );
+  }
+
   function renderReportCard(r, isReviewer) {
     const safePhoto = Utils.sanitizePhotoDataUrl(r.photo);
     const hasDups = Array.isArray(r.duplicateCandidates) && r.duplicateCandidates.length > 0;
     const hasPin = Geo.isValidCoords(r.coords);
+    const hasFix = Boolean(r.fixEvidence);
 
     const dupHtml = hasDups
       ? '<div class="dup-box"><strong>Possible duplicate candidate(s):</strong> ' +
@@ -591,8 +965,14 @@
         '" value="' +
         Utils.esc(r.reviewerNote || "") +
         '" placeholder="e.g. Verified photo; assigned for inspection"></div>' +
-        '<button type="submit" class="btn primary small">Save update</button>' +
-        "</form>"
+        '<div class="review-btn-group">' +
+        '<button type="submit" class="btn secondary small">Save triage</button>' +
+        (r.status !== "Resolved"
+          ? '<button type="button" class="btn primary small" data-open-fix="' +
+            Utils.esc(r.id) +
+            '">Verify Fix On-Site</button>'
+          : "") +
+        "</div></form>"
       : "";
 
     return (
@@ -605,6 +985,7 @@
       "</span>" +
       (r.sample ? '<span class="pill sample-pill">SAMPLE DATA</span>' : "") +
       (hasPin ? '<span class="pill geo-pill">Pinned GPS</span>' : "") +
+      (hasFix ? '<span class="pill status-resolved">Location-Verified Fix</span>' : "") +
       (hasDups ? '<span class="pill dup-pill">Possible duplicate</span>' : "") +
       "</div>" +
       '<span class="muted"><code>' +
@@ -631,15 +1012,17 @@
       Utils.esc(r.description) +
       "</p>" +
       dupHtml +
-      (safePhoto
-        ? '<img class="photo" src="' +
-          safePhoto +
-          '" alt="Uploaded evidence photo for ' +
-          Utils.esc(r.category) +
-          " at " +
-          Utils.esc(r.location) +
-          '">'
-        : "") +
+      (hasFix
+        ? renderBeforeAfterDossier(r, isReviewer)
+        : safePhoto
+          ? '<img class="photo" src="' +
+            safePhoto +
+            '" alt="Uploaded evidence photo for ' +
+            Utils.esc(r.category) +
+            " at " +
+            Utils.esc(r.location) +
+            '">'
+          : "") +
       reviewerNoteHtml +
       reviewerEditorHtml +
       renderHistory(r.history) +
@@ -653,18 +1036,15 @@
       Submitted: 0,
       "Under Review": 0,
       Assigned: 0,
+      "Pending Audit": 0,
       Resolved: 0,
-      "Pinned on Map": 0,
-      "Possible Duplicates": 0
+      "Pinned on Map": 0
     };
     rows.forEach(function (r) {
       if (Object.prototype.hasOwnProperty.call(counts, r.status)) {
         counts[r.status]++;
       }
       if (Geo.isValidCoords(r.coords)) counts["Pinned on Map"]++;
-      if (Array.isArray(r.duplicateCandidates) && r.duplicateCandidates.length > 0) {
-        counts["Possible Duplicates"]++;
-      }
     });
 
     el("reviewStats").innerHTML = Object.keys(counts)
@@ -726,7 +1106,6 @@
 
     const ordered = rows.slice().reverse();
 
-    // My Reports
     const mineFiltered = filterRows(ordered, {
       search: el("mineSearch").value,
       status: el("mineStatus").value,
@@ -757,7 +1136,6 @@
         .join("");
     }
 
-    // Reviewer Console
     syncReviewerGate();
     renderStats();
     const reviewFiltered = filterRows(ordered, {
@@ -774,7 +1152,7 @@
     if (total === 0) {
       el("reviewQueue").innerHTML =
         '<div class="empty-state"><strong>Reviewer queue is empty.</strong>' +
-        '<p class="muted">Submit a report or load Tilapata sample records to test triage status transitions.</p>' +
+        '<p class="muted">Submit a report or load Tilapata sample records to test triage and location-verified fix closures.</p>' +
         '<div class="empty-actions">' +
         '<button type="button" class="btn primary small" data-action="go-report">Report an issue</button>' +
         '<button type="button" class="btn secondary small" data-action="load-samples">Load Tilapata samples</button>' +
@@ -798,7 +1176,7 @@
   }
 
   /* ------------------------------------------------------------------
-   * Reviewer Actions, Filter Listeners & Demo Utility Controls
+   * Reviewer Actions, Supervisor Audit, Filters & Utility Controls
    * ------------------------------------------------------------------ */
   [
     "mineSearch",
@@ -837,7 +1215,9 @@
     );
     if (!updated.ok) {
       el("reviewNotice").innerHTML =
-        '<div class="msg err">' + Utils.esc(updated.error) + "</div>";
+        '<div class="msg err"><strong>Action blocked:</strong> ' +
+        Utils.esc(updated.error) +
+        "</div>";
       return;
     }
 
@@ -856,6 +1236,51 @@
     renderAll();
   });
 
+  el("reviewQueue").addEventListener("click", function (event) {
+    const openFixBtn = event.target.closest("[data-open-fix]");
+    if (openFixBtn) {
+      openFixVerification(openFixBtn.dataset.openFix);
+      return;
+    }
+    const approveBtn = event.target.closest("[data-audit-approve]");
+    if (approveBtn) {
+      const id = approveBtn.dataset.auditApprove;
+      const res = store.reviewPendingFix(
+        rows,
+        id,
+        true,
+        "Supervisor verified Before/After dossier and approved fix."
+      );
+      if (res.ok) {
+        rows = res.rows;
+        el("reviewNotice").innerHTML =
+          '<div class="msg ok">Supervisor approved fix for <code>' +
+          Utils.esc(id) +
+          "</code> — status is now <strong>Resolved</strong>.</div>";
+        renderAll();
+      }
+      return;
+    }
+    const rejectBtn = event.target.closest("[data-audit-reject]");
+    if (rejectBtn) {
+      const id = rejectBtn.dataset.auditReject;
+      const res = store.reviewPendingFix(
+        rows,
+        id,
+        false,
+        "Supervisor rejected fix evidence; fresh on-site recapture required."
+      );
+      if (res.ok) {
+        rows = res.rows;
+        el("reviewNotice").innerHTML =
+          '<div class="msg warn">Supervisor rejected fix evidence for <code>' +
+          Utils.esc(id) +
+          "</code> — returned to <strong>Assigned</strong> for fresh on-site recapture.</div>";
+        renderAll();
+      }
+    }
+  });
+
   document.addEventListener("click", function (event) {
     const actionEl = event.target.closest("[data-action]");
     if (!actionEl) return;
@@ -871,13 +1296,12 @@
         return;
       }
       rows = loaded.rows;
-      const msgHtml =
+      el("reviewNotice").innerHTML =
         loaded.addedCount > 0
           ? '<div class="msg ok">Loaded ' +
             loaded.addedCount +
             " clearly labelled Tilapata sample report(s) with map coordinates.</div>"
           : '<div class="msg warn">Tilapata sample demonstration reports are already loaded.</div>';
-      el("reviewNotice").innerHTML = msgHtml;
       renderAll();
     }
   });
@@ -942,6 +1366,7 @@
       return;
     }
     rows = [];
+    closeFixVerification();
     el("result").innerHTML = "";
     el("reviewNotice").innerHTML =
       '<div class="msg ok">All local demo reports have been cleared from this browser.</div>';

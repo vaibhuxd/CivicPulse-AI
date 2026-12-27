@@ -3,6 +3,7 @@
 
   const STORAGE_KEY = "civicpulse_stage2_v1";
   const REVIEWER_SESSION_KEY = "civicpulse_demo_reviewer_unlocked";
+  const DEVICE_ID_KEY = "civicpulse_device_id_v1";
   const DEMO_REVIEWER_PASSCODE = "CIVIC2026";
 
   const CATEGORIES = Object.freeze([
@@ -17,6 +18,7 @@
     "Submitted",
     "Under Review",
     "Assigned",
+    "Pending Audit",
     "Resolved"
   ]);
 
@@ -37,7 +39,11 @@
     STORED_IMAGE_MAX_BYTES: 700 * 1024,
     IMAGE_MAX_DIMENSION: 960,
     ESTIMATED_LOCALSTORAGE_BYTES: 5 * 1024 * 1024,
-    GEO_DUPLICATE_RADIUS_METERS: 200
+    GEO_DUPLICATE_RADIUS_METERS: 200,
+    // Option 1 Two-Band Fix Verification Policy (preserving both 5 m and +-5-10 m requirements)
+    FIX_STRICT_PASS_METERS: 5,
+    FIX_MAX_TOLERANCE_METERS: 10,
+    CHALLENGE_TTL_MS: 5 * 60 * 1000
   });
 
   const ALLOWED_IMAGE_MIME_TYPES = Object.freeze([
@@ -55,7 +61,7 @@
       description:
         "Sample report: uneven road surface and road-edge pothole observed along the bypass approach. Clearly labelled demo entry.",
       location: "Tilapata near Roop Vaas Bypass",
-      coords: { lat: 28.5442, lng: 77.5298, accuracy: null, source: "sample" },
+      coords: { lat: 28.5442, lng: 77.5298, accuracy: 5, source: "sample" },
       photo: "",
       photoMeta: null,
       status: "Submitted",
@@ -71,18 +77,19 @@
       ],
       reviewerNote: "",
       duplicateCandidates: [],
+      fixEvidence: null,
       sample: true
     },
     {
       id: "CP-SAMPLE-002",
       category: "Waterlogging",
       description:
-        "Sample report: standing water and muddy edges near the road beside local buildings. Demo entry for testing map & reviewer status.",
+        "Sample report: standing water and muddy edges near the road beside local buildings. Demo entry for testing location-verified fix closure.",
       location: "Tilapata near All India Container Depot, Dadri",
-      coords: { lat: 28.5326, lng: 77.5254, accuracy: null, source: "sample" },
+      coords: { lat: 28.5326, lng: 77.5254, accuracy: 6, source: "sample" },
       photo: "",
       photoMeta: null,
-      status: "Under Review",
+      status: "Assigned",
       assignee: "Drainage & Waterlogging (Demo)",
       created: "2026-10-10T10:30:00.000Z",
       updated: "2026-10-10T11:00:00.000Z",
@@ -93,13 +100,14 @@
           note: "Sample demonstration record loaded locally."
         },
         {
-          status: "Under Review",
+          status: "Assigned",
           at: "2026-10-10T11:00:00.000Z",
-          note: "Sample reviewer triage step (assigned to Drainage Demo Queue)."
+          note: "Assigned to Drainage Maintenance (Demo) for on-site clearance."
         }
       ],
-      reviewerNote: "Sample reviewer triage step (assigned to Drainage Demo Queue).",
+      reviewerNote: "Assigned to Drainage Maintenance (Demo) for on-site clearance.",
       duplicateCandidates: [],
+      fixEvidence: null,
       sample: true
     },
     {
@@ -108,10 +116,10 @@
       description:
         "Sample report: reported dark stretch along local market/dhaba frontage requiring nighttime on-site verification.",
       location: "Tilapata Main Stretch, Dadri",
-      coords: { lat: 28.5378, lng: 77.5282, accuracy: null, source: "sample" },
+      coords: { lat: 28.5378, lng: 77.5282, accuracy: 5, source: "sample" },
       photo: "",
       photoMeta: null,
-      status: "Assigned",
+      status: "Under Review",
       assignee: "Streetlight & Electrical (Demo)",
       created: "2026-10-10T14:20:00.000Z",
       updated: "2026-10-10T15:10:00.000Z",
@@ -122,13 +130,14 @@
           note: "Sample demonstration record loaded locally."
         },
         {
-          status: "Assigned",
+          status: "Under Review",
           at: "2026-10-10T15:10:00.000Z",
           note: "Scheduled for evening operating-hours inspection (demo)."
         }
       ],
       reviewerNote: "Scheduled for evening operating-hours inspection (demo).",
       duplicateCandidates: [],
+      fixEvidence: null,
       sample: true
     }
   ]);
@@ -136,6 +145,7 @@
   const api = {
     STORAGE_KEY,
     REVIEWER_SESSION_KEY,
+    DEVICE_ID_KEY,
     DEMO_REVIEWER_PASSCODE,
     CATEGORIES,
     STATUSES,

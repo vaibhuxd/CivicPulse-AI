@@ -23,6 +23,10 @@
   --status-assigned-fg: #07575b;
   --status-assigned-bd: #98d3d0;
 
+  --status-pending-audit-bg: #ede9fe;
+  --status-pending-audit-fg: #5b21b6;
+  --status-pending-audit-bd: #c4b5fd;
+
   --status-resolved-bg: #dff5e7;
   --status-resolved-fg: #135c31;
   --status-resolved-bd: #9cd6b4;
@@ -416,6 +420,7 @@ textarea {
 .dot-submitted { background: #1c6fb5; }
 .dot-under-review { background: #c77d00; }
 .dot-assigned { background: #087e83; }
+.dot-pending-audit { background: #7c3aed; }
 .dot-resolved { background: #1a874a; }
 .dot-cluster { background: rgba(255, 157, 92, 0.55); border-color: #c75300; }
 
@@ -729,6 +734,12 @@ textarea {
   border-color: var(--status-assigned-bd);
 }
 
+.pill.status-pending-audit {
+  background: var(--status-pending-audit-bg);
+  color: var(--status-pending-audit-fg);
+  border-color: var(--status-pending-audit-bd);
+}
+
 .pill.status-resolved {
   background: var(--status-resolved-bg);
   color: var(--status-resolved-fg);
@@ -916,6 +927,91 @@ textarea {
   gap: 8px;
 }
 
+/* Location-Verified On-Site Fix Panel & Before/After Dossier */
+.verify-card {
+  border: 2px solid var(--teal);
+  background: #fcfeff;
+}
+
+.verify-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin-top: 14px;
+}
+
+.verify-col {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  background: #ffffff;
+}
+
+.live-video {
+  width: 100%;
+  max-height: 230px;
+  border-radius: 10px;
+  margin-top: 10px;
+  background: #0d222c;
+  object-fit: cover;
+}
+
+.demo-gps-strip {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: #f5f9fb;
+  border: 1px dashed #b9ced7;
+}
+
+.dossier-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: #f6fafb;
+  border: 1px solid var(--line);
+}
+
+.dossier-pane {
+  background: #ffffff;
+  border: 1px solid #dfeaee;
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.dossier-label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--teal);
+  margin-bottom: 6px;
+}
+
+.audit-action-bar {
+  margin-top: 10px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: var(--status-pending-audit-bg);
+  border: 1px solid var(--status-pending-audit-bd);
+  color: var(--status-pending-audit-fg);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+.review-btn-group {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 /* Footer */
 .site-footer {
   text-align: center;
@@ -925,7 +1021,9 @@ textarea {
 }
 
 @media (max-width: 860px) {
-  .layout-two-col {
+  .layout-two-col,
+  .verify-grid,
+  .dossier-grid {
     grid-template-columns: 1fr;
   }
 

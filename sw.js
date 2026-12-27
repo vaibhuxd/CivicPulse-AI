@@ -1,5 +1,5 @@
-/* CivicPulse AI — Offline-first App Shell Service Worker (Tier 2 PWA) */
-const CACHE_NAME = "civicpulse-pwa-v2";
+/* CivicPulse AI — Offline-first App Shell Service Worker (v3 Location-Verified PWA) */
+const CACHE_NAME = "civicpulse-pwa-v3";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -11,6 +11,7 @@ const APP_SHELL = [
   "./js/constants.js",
   "./js/utils.js",
   "./js/geo.js",
+  "./js/verify.js",
   "./js/duplicate.js",
   "./js/media.js",
   "./js/storage.js",
@@ -57,7 +58,6 @@ self.addEventListener("fetch", function (event) {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // Only cache same-origin app shell assets; let map tiles and external CDN scripts use network
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(

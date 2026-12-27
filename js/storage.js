@@ -13,6 +13,56 @@
     typeof module !== "undefined" && module.exports
       ? require("./geo.js")
       : root.CivicPulse.Geo;
+  const Verify =
+    typeof module !== "undefined" && module.exports
+      ? require("./verify.js")
+      : root.CivicPulse.Verify;
+
+  function sanitizeFixEvidence(rawFix) {
+    if (!rawFix || typeof rawFix !== "object") return null;
+    const photo = Utils.sanitizePhotoDataUrl(rawFix.photo);
+    if (!photo) return null;
+    const coords = Geo.sanitizeCoords(rawFix.coords);
+    const allowedBands = ["STRICT_PASS", "GRAY_ZONE", "NO_ORIGINAL_GPS"];
+    const band = allowedBands.includes(rawFix.distanceBand) ? rawFix.distanceBand : "GRAY_ZONE";
+
+    return {
+      challengeId: String(rawFix.challengeId || ""),
+      deviceId: String(rawFix.deviceId || ""),
+      captureIntegrity: rawFix.captureIntegrity === "LIVE_CAMERA" ? "LIVE_CAMERA" : "FILE_FALLBACK",
+      photo: photo,
+      sha256: String(rawFix.sha256 || ""),
+      dHash: String(rawFix.dHash || ""),
+      coords: coords,
+      distanceMeters:
+        rawFix.distanceMeters != null && Number.isFinite(Number(rawFix.distanceMeters))
+          ? Number(Number(rawFix.distanceMeters).toFixed(1))
+          : null,
+      distanceBand: band,
+      capturedAt:
+        typeof rawFix.capturedAt === "string" && !Number.isNaN(new Date(rawFix.capturedAt).getTime())
+          ? rawFix.capturedAt
+          : new Date().toISOString(),
+      authenticity:
+        rawFix.authenticity && typeof rawFix.authenticity === "object"
+          ? {
+              captureIntegrity: String(rawFix.authenticity.captureIntegrity || "FILE_FALLBACK"),
+              score: Number(rawFix.authenticity.score) || 0,
+              decision: String(rawFix.authenticity.decision || "PASS"),
+              replayHit: Boolean(rawFix.authenticity.replayHit),
+              replayRefId: rawFix.authenticity.replayRefId ? String(rawFix.authenticity.replayRefId) : null,
+              aiMarkerHits: Array.isArray(rawFix.authenticity.aiMarkerHits)
+                ? rawFix.authenticity.aiMarkerHits.map(String)
+                : [],
+              signals: Array.isArray(rawFix.authenticity.signals)
+                ? rawFix.authenticity.signals.map(String)
+                : []
+            }
+          : null,
+      supervisorApproved: Boolean(rawFix.supervisorApproved),
+      note: String(rawFix.note || "").slice(0, Constants.LIMITS.REVIEWER_NOTE_MAX)
+    };
+  }
 
   function normalizeRecord(raw) {
     if (!raw || typeof raw !== "object") return null;
@@ -40,6 +90,7 @@
     const photo = Utils.sanitizePhotoDataUrl(raw.photo);
     const photoMeta =
       photo && raw.photoMeta && typeof raw.photoMeta === "object" ? raw.photoMeta : null;
+    const fixEvidence = sanitizeFixEvidence(raw.fixEvidence);
 
     let history = [];
     if (Array.isArray(raw.history) && raw.history.length > 0) {
@@ -105,8 +156,20 @@
       history: history,
       reviewerNote: String(raw.reviewerNote || "").slice(0, Constants.LIMITS.REVIEWER_NOTE_MAX),
       duplicateCandidates: duplicateCandidates,
+      fixEvidence: fixEvidence,
       sample: Boolean(raw.sample)
     };
+  }
+
+  function cloneRows(currentRows) {
+    return Array.isArray(currentRows)
+      ? currentRows.map(function (r) {
+          return Object.assign({}, r, {
+            history: Array.isArray(r.history) ? r.history.slice() : [],
+            fixEvidence: r.fixEvidence ? Object.assign({}, r.fixEvidence) : null
+          });
+        })
+      : [];
   }
 
   function createReportStore(storageBackend, key) {
@@ -220,6 +283,7 @@
         ],
         reviewerNote: "",
         duplicateCandidates: cleanedDups,
+        fixEvidence: null,
         sample: false
       };
 
@@ -231,18 +295,15 @@
       return { ok: true, report: record, rows: nextRows };
     }
 
+    /**
+     * Office triage status updates (Submitted, Under Review, Assigned).
+     * Hard invariant: blocks status-only transition to Resolved/Pending Audit without verified fix evidence.
+     */
     function updateReportStatus(currentRows, reportId, nextStatus, note, nowDate, nextAssignee) {
       if (!Constants.STATUSES.includes(nextStatus)) {
         return { ok: false, error: "Invalid status value.", rows: currentRows };
       }
-      const rows = Array.isArray(currentRows)
-        ? currentRows.map(function (r) {
-            return Object.assign({}, r, {
-              history: Array.isArray(r.history) ? r.history.slice() : []
-            });
-          })
-        : [];
-
+      const rows = cloneRows(currentRows);
       const idx = rows.findIndex(function (r) {
         return r.id === reportId;
       });
@@ -250,10 +311,24 @@
         return { ok: false, error: "Report not found.", rows: currentRows };
       }
 
+      const target = rows[idx];
+
+      // Block dropdown-only closure to Fixed/Resolved without location-verified fix evidence
+      if ((nextStatus === "Resolved" || nextStatus === "Pending Audit") && !target.fixEvidence) {
+        return {
+          ok: false,
+          blockedByPolicy: true,
+          error:
+            "Status-only closure is blocked. To mark " +
+            reportId +
+            " as Fixed/Resolved, click 'Verify Fix On-Site' to capture a same-phone, location-matched fix photo.",
+          rows: currentRows
+        };
+      }
+
       const cleanedNote = String(note || "")
         .trim()
         .slice(0, Constants.LIMITS.REVIEWER_NOTE_MAX);
-      const target = rows[idx];
       const cleanedAssignee =
         typeof nextAssignee === "string" && Constants.ASSIGNMENT_QUEUES.includes(nextAssignee)
           ? nextAssignee
@@ -289,6 +364,188 @@
         return { ok: false, error: result.error, rows: currentRows };
       }
       return { ok: true, unchanged: false, report: target, rows: rows };
+    }
+
+    /**
+     * Submits on-site fix evidence bound to a single-use same-device challenge.
+     * Enforces Option 1 Two-Band Location Policy (<= 5 m auto-pass, 5-10 m Pending Audit, > 10 m reject)
+     * and multi-signal AI-photo & replay screening while preserving original photo & reference ID.
+     */
+    function submitFixEvidence(currentRows, reportId, payload, nowDate) {
+      const rows = cloneRows(currentRows);
+      const idx = rows.findIndex(function (r) {
+        return r.id === reportId;
+      });
+      if (idx === -1) {
+        return { ok: false, error: "Report not found.", rows: currentRows };
+      }
+
+      const dt = nowDate instanceof Date ? nowDate : new Date();
+      const nowMs = dt.getTime();
+      const iso = dt.toISOString();
+      const target = rows[idx];
+
+      // 1. Validate single-use same-device challenge
+      const chalCheck = Verify.validateChallenge(
+        payload && payload.challenge,
+        reportId,
+        payload && payload.deviceId,
+        nowMs
+      );
+      if (!chalCheck.valid) {
+        return { ok: false, error: chalCheck.error, stage: "challenge", rows: currentRows };
+      }
+
+      // 2. Validate fix photo
+      const safePhoto = Utils.sanitizePhotoDataUrl(payload && payload.photo);
+      if (!safePhoto) {
+        return {
+          ok: false,
+          error: "A valid live fix photo is required before marking this issue Fixed.",
+          stage: "photo",
+          rows: currentRows
+        };
+      }
+
+      // 3. Evaluate Option 1 Two-Band GPS Tolerance (<=5 m strict pass, 5-10 m Pending Audit, >10 m reject)
+      const safeFixCoords = Geo.sanitizeCoords(payload && payload.coords);
+      const geoCheck = Verify.evaluateLocationTolerance(target.coords, safeFixCoords);
+      if (!geoCheck.allowed) {
+        return {
+          ok: false,
+          error: geoCheck.message,
+          stage: "location",
+          geoCheck: geoCheck,
+          rows: currentRows
+        };
+      }
+
+      // 4. Multi-signal AI-photo & replay screening
+      const authCheck = Verify.evaluateMediaAuthenticity(
+        {
+          captureIntegrity: payload.captureIntegrity,
+          sha256: payload.sha256,
+          dHash: payload.dHash,
+          aiMarkerHits: payload.aiMarkerHits,
+          originalWidth: payload.originalWidth,
+          originalHeight: payload.originalHeight,
+          fileName: payload.fileName
+        },
+        currentRows
+      );
+
+      const needsSupervisorAudit =
+        geoCheck.requiresAudit || authCheck.decision !== "PASS";
+      const nextStatus = needsSupervisorAudit ? "Pending Audit" : "Resolved";
+      const cleanedNote = String((payload && payload.note) || "")
+        .trim()
+        .slice(0, Constants.LIMITS.REVIEWER_NOTE_MAX);
+
+      const fixRecord = sanitizeFixEvidence({
+        challengeId: payload.challenge.challengeId,
+        deviceId: payload.deviceId,
+        captureIntegrity: authCheck.captureIntegrity,
+        photo: safePhoto,
+        sha256: payload.sha256 || "",
+        dHash: payload.dHash || "",
+        coords: safeFixCoords,
+        distanceMeters: geoCheck.distanceMeters,
+        distanceBand: geoCheck.band,
+        capturedAt: iso,
+        authenticity: authCheck,
+        supervisorApproved: !needsSupervisorAudit,
+        note: cleanedNote
+      });
+
+      target.fixEvidence = fixRecord;
+      target.status = nextStatus;
+      target.updated = iso;
+      if (cleanedNote) target.reviewerNote = cleanedNote;
+
+      const auditParts = [];
+      if (geoCheck.distanceMeters != null) {
+        auditParts.push("Fix photo verified " + geoCheck.distanceMeters + " m from reported spot (" + geoCheck.band + ")");
+      } else {
+        auditParts.push("Fix photo attached (original report had no GPS pin)");
+      }
+      auditParts.push("AI/authenticity: " + authCheck.decision + " (" + Math.round(authCheck.score * 100) + "% risk)");
+      if (cleanedNote) auditParts.push("Note: " + cleanedNote);
+
+      target.history.push({
+        status: nextStatus,
+        at: iso,
+        note: auditParts.join(" · ")
+      });
+
+      const result = save(rows);
+      if (!result.ok) {
+        return { ok: false, error: result.error, quotaExceeded: result.quotaExceeded, rows: currentRows };
+      }
+
+      // Mark challenge consumed only after atomic save succeeds
+      payload.challenge.consumed = true;
+
+      return {
+        ok: true,
+        status: nextStatus,
+        needsSupervisorAudit: needsSupervisorAudit,
+        geoCheck: geoCheck,
+        authCheck: authCheck,
+        report: target,
+        rows: rows
+      };
+    }
+
+    /**
+     * Supervisor spot-check decision for cases routed to Pending Audit (5-10 m Gray Zone or AI/authenticity flag).
+     */
+    function reviewPendingFix(currentRows, reportId, approve, note, nowDate) {
+      const rows = cloneRows(currentRows);
+      const idx = rows.findIndex(function (r) {
+        return r.id === reportId;
+      });
+      if (idx === -1) {
+        return { ok: false, error: "Report not found.", rows: currentRows };
+      }
+      const target = rows[idx];
+      if (target.status !== "Pending Audit" || !target.fixEvidence) {
+        return { ok: false, error: "This report is not awaiting supervisor audit.", rows: currentRows };
+      }
+
+      const dt = nowDate instanceof Date ? nowDate : new Date();
+      const iso = dt.toISOString();
+      const cleanedNote = String(note || "")
+        .trim()
+        .slice(0, Constants.LIMITS.REVIEWER_NOTE_MAX);
+
+      if (approve) {
+        target.status = "Resolved";
+        target.fixEvidence.supervisorApproved = true;
+        target.updated = iso;
+        if (cleanedNote) target.reviewerNote = cleanedNote;
+        target.history.push({
+          status: "Resolved",
+          at: iso,
+          note: cleanedNote || "Supervisor reviewed Before/After dossier and approved fix."
+        });
+      } else {
+        target.status = "Assigned";
+        target.fixEvidence = null;
+        target.updated = iso;
+        target.reviewerNote =
+          cleanedNote || "Supervisor rejected fix evidence; fresh on-site recapture requested.";
+        target.history.push({
+          status: "Assigned",
+          at: iso,
+          note: target.reviewerNote
+        });
+      }
+
+      const result = save(rows);
+      if (!result.ok) {
+        return { ok: false, error: result.error, rows: currentRows };
+      }
+      return { ok: true, approved: Boolean(approve), report: target, rows: rows };
     }
 
     function loadSampleReports(currentRows) {
@@ -394,7 +651,7 @@
       return JSON.stringify(
         {
           application: "CivicPulse AI",
-          schemaVersion: "2.0-pwa-local-db",
+          schemaVersion: "2.1-location-verified-pwa",
           exportedAt: new Date().toISOString(),
           disclosure:
             "Browser-local database export (localStorage simulation). Not synced with any municipal authority.",
@@ -411,6 +668,8 @@
       save,
       addReport,
       updateReportStatus,
+      submitFixEvidence,
+      reviewPendingFix,
       loadSampleReports,
       importJson,
       clearAll,
@@ -420,6 +679,7 @@
   }
 
   const api = {
+    sanitizeFixEvidence,
     normalizeRecord,
     createReportStore
   };

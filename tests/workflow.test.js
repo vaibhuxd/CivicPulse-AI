@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const Utils = require("../js/utils.js");
 const Duplicate = require("../js/duplicate.js");
 const Media = require("../js/media.js");
+const Verify = require("../js/verify.js");
 const Storage = require("../js/storage.js");
 
 function createMemBackend() {
@@ -31,7 +32,11 @@ describe("End-to-end report lifecycle & media validation", function () {
     const d1 = Duplicate.findDuplicateCandidates(rows, v1.cleaned);
     assert.equal(d1.length, 0);
 
-    const r1 = store.addReport(rows, { ...v1.cleaned, photo: "" }, d1);
+    const r1 = store.addReport(
+      rows,
+      { ...v1.cleaned, coords: { lat: 28.5442, lng: 77.5298, source: "gps" }, photo: "" },
+      d1
+    );
     assert.equal(r1.ok, true);
     rows = r1.rows;
 
@@ -51,15 +56,32 @@ describe("End-to-end report lifecycle & media validation", function () {
     assert.equal(r2.report.duplicateCandidates[0].id, r1.report.id);
     rows = r2.rows;
 
-    // 3. Reviewer progresses r1 through Submitted -> Under Review -> Assigned -> Resolved
-    for (const nextStatus of ["Under Review", "Assigned", "Resolved"]) {
+    // 3. Reviewer progresses r1 through Submitted -> Under Review -> Assigned (office triage)
+    for (const nextStatus of ["Under Review", "Assigned"]) {
       const u = store.updateReportStatus(rows, r1.report.id, nextStatus, "Moved to " + nextStatus);
       assert.equal(u.ok, true);
       rows = u.rows;
     }
+
+    // 3b. Verify Fix On-Site (<= 5 m, same device, live camera) transitions r1 -> Resolved
+    const chal = Verify.createVerificationChallenge(r1.report.id, "DEV-WORKFLOW");
+    const fixed = store.submitFixEvidence(rows, r1.report.id, {
+      challenge: chal,
+      deviceId: "DEV-WORKFLOW",
+      photo: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/",
+      coords: Verify.simulateNearbyCoords(r1.report.coords, 2.5),
+      captureIntegrity: "LIVE_CAMERA",
+      sha256: "wf-fix-hash",
+      dHash: "1234567890abcdef",
+      note: "Pothole patched on site"
+    });
+    assert.equal(fixed.ok, true);
+    assert.equal(fixed.status, "Resolved");
+    rows = fixed.rows;
+
     const finalR1 = rows.find((x) => x.id === r1.report.id);
     assert.equal(finalR1.status, "Resolved");
-    assert.equal(finalR1.history.length, 4); // Submitted + 3 updates
+    assert.equal(finalR1.history.length, 4); // Submitted + Under Review + Assigned + Verified Resolved
 
     // 4. New report at same location should now match active r2 ONLY (not resolved r1)
     const d3 = Duplicate.findDuplicateCandidates(rows, {
