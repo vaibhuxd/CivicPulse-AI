@@ -109,15 +109,18 @@ describe("Storage — persistence, migration, corruption recovery, and quota rol
     const mem = createMemoryStorage();
     const store = Storage.createReportStore(mem);
 
+    const firstLoad = store.load();
+    assert.equal(firstLoad.isFirstVisit, true);
+
     const s1 = store.loadSampleReports([]);
     assert.equal(s1.ok, true);
-    assert.equal(s1.addedCount, 3);
+    assert.equal(s1.addedCount, 4);
 
     // Calling again should not duplicate sample records
     const s2 = store.loadSampleReports(s1.rows);
     assert.equal(s2.ok, true);
     assert.equal(s2.addedCount, 0);
-    assert.equal(s2.rows.length, 3);
+    assert.equal(s2.rows.length, 4);
 
     const upd = store.updateReportStatus(
       s2.rows,
@@ -143,17 +146,19 @@ describe("Storage — persistence, migration, corruption recovery, and quota rol
     const exportText = store.serializeExport(upd.rows);
     const exported = JSON.parse(exportText);
     assert.equal(exported.application, "CivicPulse AI");
-    assert.equal(exported.reportCount, 3);
+    assert.equal(exported.reportCount, 4);
 
-    // Clear and re-import safely (including stripping tampered photo URL)
+    // Clear and re-import safely; explicit clear keeps isFirstVisit false
     const cleared = store.clearAll();
     assert.equal(cleared.ok, true);
-    assert.deepEqual(store.load().rows, []);
+    const afterClear = store.load();
+    assert.deepEqual(afterClear.rows, []);
+    assert.equal(afterClear.isFirstVisit, false);
 
     const imp = store.importJson([], exportText);
     assert.equal(imp.ok, true);
-    assert.equal(imp.importedCount, 3);
-    assert.equal(store.load().rows.length, 3);
+    assert.equal(imp.importedCount, 4);
+    assert.equal(store.load().rows.length, 4);
 
     const badImp = store.importJson([], "not-json");
     assert.equal(badImp.ok, false);

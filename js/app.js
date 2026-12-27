@@ -14,6 +14,11 @@
   const deviceId = Verify.getOrCreateDeviceId();
   const initialLoad = store.load();
   let rows = initialLoad.rows;
+  // Auto-seed clearly labelled Tilapata demo reports on first visit in a fresh browser
+  if (initialLoad.isFirstVisit && initialLoad.storageAvailable && rows.length === 0) {
+    const seeded = store.loadSampleReports([]);
+    if (seeded.ok) rows = seeded.rows;
+  }
   let pendingPhoto = "";
   let pendingPhotoMeta = null;
   let pendingCoords = null;

@@ -139,6 +139,42 @@
       duplicateCandidates: [],
       fixEvidence: null,
       sample: true
+    },
+    {
+      id: "CP-SAMPLE-004",
+      category: "Overflowing drain/sewer",
+      description:
+        "Sample resolved record: illustrates how verified closed cases move automatically into the separate Resolved section (demonstration entry only; not an official repair claim).",
+      location: "Tilapata near Government School Road, Dadri",
+      coords: { lat: 28.5352, lng: 77.5268, accuracy: 5, source: "sample" },
+      photo: "",
+      photoMeta: null,
+      status: "Resolved",
+      assignee: "Drainage & Waterlogging (Demo)",
+      created: "2026-10-09T08:00:00.000Z",
+      updated: "2026-10-10T16:30:00.000Z",
+      history: [
+        {
+          status: "Submitted",
+          at: "2026-10-09T08:00:00.000Z",
+          note: "Sample demonstration record loaded locally."
+        },
+        {
+          status: "Assigned",
+          at: "2026-10-09T11:30:00.000Z",
+          note: "Assigned to Drainage & Waterlogging (Demo)."
+        },
+        {
+          status: "Resolved",
+          at: "2026-10-10T16:30:00.000Z",
+          note: "Sample closed record demonstrating the separate Resolved archive section (not an official municipal repair)."
+        }
+      ],
+      reviewerNote:
+        "Sample closed record demonstrating the separate Resolved archive section (not an official municipal repair).",
+      duplicateCandidates: [],
+      fixEvidence: null,
+      sample: true
     }
   ]);
 

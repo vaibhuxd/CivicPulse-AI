@@ -180,30 +180,33 @@
 
     function load() {
       if (!backend) {
-        return { rows: [], corrupted: false, storageAvailable: false };
+        return { rows: [], corrupted: false, storageAvailable: false, isFirstVisit: false };
       }
       let rawText = null;
       try {
         rawText = backend.getItem(storageKey);
       } catch (_) {
-        return { rows: [], corrupted: false, storageAvailable: false };
+        return { rows: [], corrupted: false, storageAvailable: false, isFirstVisit: false };
+      }
+      if (rawText === null || rawText === undefined) {
+        return { rows: [], corrupted: false, storageAvailable: true, isFirstVisit: true };
       }
       if (!rawText) {
-        return { rows: [], corrupted: false, storageAvailable: true };
+        return { rows: [], corrupted: false, storageAvailable: true, isFirstVisit: false };
       }
       try {
         const parsed = JSON.parse(rawText);
         if (!Array.isArray(parsed)) {
-          return { rows: [], corrupted: true, storageAvailable: true };
+          return { rows: [], corrupted: true, storageAvailable: true, isFirstVisit: false };
         }
         const normalized = [];
         for (let i = 0; i < parsed.length; i++) {
           const rec = normalizeRecord(parsed[i]);
           if (rec) normalized.push(rec);
         }
-        return { rows: normalized, corrupted: false, storageAvailable: true };
+        return { rows: normalized, corrupted: false, storageAvailable: true, isFirstVisit: false };
       } catch (_) {
-        return { rows: [], corrupted: true, storageAvailable: true };
+        return { rows: [], corrupted: true, storageAvailable: true, isFirstVisit: false };
       }
     }
 
@@ -623,7 +626,8 @@
         return { ok: false, error: "Browser local storage is unavailable.", rows: [] };
       }
       try {
-        backend.removeItem(storageKey);
+        // Persist an empty array so an explicit user clear does not re-trigger first-visit demo auto-seeding
+        backend.setItem(storageKey, "[]");
         return { ok: true, rows: [] };
       } catch (_) {
         return { ok: false, error: "Could not clear browser storage.", rows: [] };
