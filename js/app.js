@@ -1106,15 +1106,36 @@
 
     const ordered = rows.slice().reverse();
 
+    const mineStatusFilter = el("mineStatus").value;
     const mineFiltered = filterRows(ordered, {
       search: el("mineSearch").value,
-      status: el("mineStatus").value,
+      status: mineStatusFilter,
       category: el("mineCategory").value
     });
+    const mineActive = mineFiltered.filter(function (r) {
+      return r.status !== "Resolved";
+    });
+    const mineResolved = mineFiltered.filter(function (r) {
+      return r.status === "Resolved";
+    });
+
+    el("count-mine-active").textContent = String(mineActive.length);
+    el("count-mine-resolved").textContent = String(mineResolved.length);
     el("mineSummary").textContent =
       total === 0
         ? ""
-        : "Showing " + mineFiltered.length + " of " + total + " local report(s).";
+        : "Showing " +
+          mineActive.length +
+          " active and " +
+          mineResolved.length +
+          " resolved report(s) (of " +
+          total +
+          " stored locally).";
+
+    const showMineActive = mineStatusFilter !== "Resolved";
+    const showMineResolved = mineStatusFilter === "" || mineStatusFilter === "Resolved";
+    el("mineActiveSection").classList.toggle("hidden", !showMineActive);
+    el("mineResolvedSection").classList.toggle("hidden", !showMineResolved);
 
     if (total === 0) {
       el("mineList").innerHTML =
@@ -1124,30 +1145,61 @@
         '<button type="button" class="btn primary small" data-action="go-report">Report an issue</button>' +
         '<button type="button" class="btn secondary small" data-action="load-samples">Load Tilapata samples</button>' +
         "</div></div>";
-    } else if (mineFiltered.length === 0) {
-      el("mineList").innerHTML =
-        '<div class="empty-state"><strong>No reports match your current filters.</strong>' +
-        '<p class="muted">Try clearing the search query or switching status/category filters.</p></div>';
+      el("mineResolvedList").innerHTML =
+        '<p class="muted" style="margin:4px 0">No resolved issues yet.</p>';
     } else {
-      el("mineList").innerHTML = mineFiltered
-        .map(function (r) {
-          return renderReportCard(r, false);
-        })
-        .join("");
+      el("mineList").innerHTML =
+        mineActive.length === 0
+          ? '<div class="empty-state"><strong>No active reports match your current filters.</strong></div>'
+          : mineActive
+              .map(function (r) {
+                return renderReportCard(r, false);
+              })
+              .join("");
+
+      el("mineResolvedList").innerHTML =
+        mineResolved.length === 0
+          ? '<p class="muted" style="margin:4px 0">No resolved issues yet. Issues move here once verified fixed on-site.</p>'
+          : mineResolved
+              .map(function (r) {
+                return renderReportCard(r, false);
+              })
+              .join("");
     }
 
     syncReviewerGate();
     renderStats();
+    const reviewStatusFilter = el("reviewStatus").value;
     const reviewFiltered = filterRows(ordered, {
       search: el("reviewSearch").value,
-      status: el("reviewStatus").value,
+      status: reviewStatusFilter,
       category: el("reviewCategory").value,
       dupOnly: el("reviewDupOnly").checked
     });
+    const reviewActive = reviewFiltered.filter(function (r) {
+      return r.status !== "Resolved";
+    });
+    const reviewResolved = reviewFiltered.filter(function (r) {
+      return r.status === "Resolved";
+    });
+
+    el("count-review-active").textContent = String(reviewActive.length);
+    el("count-review-resolved").textContent = String(reviewResolved.length);
     el("reviewSummary").textContent =
       total === 0
         ? ""
-        : "Showing " + reviewFiltered.length + " of " + total + " queue record(s).";
+        : "Showing " +
+          reviewActive.length +
+          " active and " +
+          reviewResolved.length +
+          " resolved case(s) (of " +
+          total +
+          " stored locally).";
+
+    const showReviewActive = reviewStatusFilter !== "Resolved";
+    const showReviewResolved = reviewStatusFilter === "" || reviewStatusFilter === "Resolved";
+    el("reviewActiveSection").classList.toggle("hidden", !showReviewActive);
+    el("reviewResolvedSection").classList.toggle("hidden", !showReviewResolved);
 
     if (total === 0) {
       el("reviewQueue").innerHTML =
@@ -1157,15 +1209,26 @@
         '<button type="button" class="btn primary small" data-action="go-report">Report an issue</button>' +
         '<button type="button" class="btn secondary small" data-action="load-samples">Load Tilapata samples</button>' +
         "</div></div>";
-    } else if (reviewFiltered.length === 0) {
-      el("reviewQueue").innerHTML =
-        '<div class="empty-state"><strong>No queue items match your filters.</strong></div>';
+      el("reviewResolvedQueue").innerHTML =
+        '<p class="muted" style="margin:4px 0">No resolved cases archived yet.</p>';
     } else {
-      el("reviewQueue").innerHTML = reviewFiltered
-        .map(function (r) {
-          return renderReportCard(r, true);
-        })
-        .join("");
+      el("reviewQueue").innerHTML =
+        reviewActive.length === 0
+          ? '<div class="empty-state"><strong>No active queue items match your filters.</strong></div>'
+          : reviewActive
+              .map(function (r) {
+                return renderReportCard(r, true);
+              })
+              .join("");
+
+      el("reviewResolvedQueue").innerHTML =
+        reviewResolved.length === 0
+          ? '<p class="muted" style="margin:4px 0">No resolved cases archived yet. Completed cases move here automatically once verified.</p>'
+          : reviewResolved
+              .map(function (r) {
+                return renderReportCard(r, true);
+              })
+              .join("");
     }
 
     if (activeTab === "map") {
@@ -1195,7 +1258,7 @@
     node.addEventListener("change", renderAll);
   });
 
-  el("reviewQueue").addEventListener("submit", function (event) {
+  function handleReviewSubmit(event) {
     const form = event.target.closest("[data-review-form]");
     if (!form) return;
     event.preventDefault();
@@ -1234,9 +1297,9 @@
         Utils.esc(nextAssignee) +
         ", saved locally).</div>";
     renderAll();
-  });
+  }
 
-  el("reviewQueue").addEventListener("click", function (event) {
+  function handleReviewClick(event) {
     const openFixBtn = event.target.closest("[data-open-fix]");
     if (openFixBtn) {
       openFixVerification(openFixBtn.dataset.openFix);
@@ -1256,7 +1319,7 @@
         el("reviewNotice").innerHTML =
           '<div class="msg ok">Supervisor approved fix for <code>' +
           Utils.esc(id) +
-          "</code> — status is now <strong>Resolved</strong>.</div>";
+          "</code> — moved to <strong>Resolved archive</strong>.</div>";
         renderAll();
       }
       return;
@@ -1279,7 +1342,12 @@
         renderAll();
       }
     }
-  });
+  }
+
+  el("reviewQueue").addEventListener("submit", handleReviewSubmit);
+  el("reviewResolvedQueue").addEventListener("submit", handleReviewSubmit);
+  el("reviewQueue").addEventListener("click", handleReviewClick);
+  el("reviewResolvedQueue").addEventListener("click", handleReviewClick);
 
   document.addEventListener("click", function (event) {
     const actionEl = event.target.closest("[data-action]");

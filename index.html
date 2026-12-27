@@ -310,7 +310,22 @@
         </div>
 
         <div id="mineSummary" class="muted filter-summary" aria-live="polite"></div>
-        <div id="mineList" class="report-list"></div>
+
+        <div id="mineActiveSection" class="subsection">
+          <div class="subsection-head">
+            <h3 class="subsection-title">Active issues <span class="tab-count" id="count-mine-active">0</span></h3>
+            <span class="muted">Submitted, Under Review, Assigned &amp; Pending Audit</span>
+          </div>
+          <div id="mineList" class="report-list"></div>
+        </div>
+
+        <div id="mineResolvedSection" class="subsection resolved-section">
+          <div class="subsection-head">
+            <h3 class="subsection-title">Resolved issues <span class="tab-count resolved-count" id="count-mine-resolved">0</span></h3>
+            <span class="muted">Completed issues with location-verified Before/After evidence</span>
+          </div>
+          <div id="mineResolvedList" class="report-list"></div>
+        </div>
       </div>
     </section>
 
@@ -553,7 +568,22 @@
           </div>
 
           <div id="reviewSummary" class="muted filter-summary" aria-live="polite"></div>
-          <div id="reviewQueue" class="report-list"></div>
+
+          <div id="reviewActiveSection" class="subsection">
+            <div class="subsection-head">
+              <h3 class="subsection-title">Active review queue <span class="tab-count" id="count-review-active">0</span></h3>
+              <span class="muted">Open reports awaiting triage, assignment, or supervisor audit</span>
+            </div>
+            <div id="reviewQueue" class="report-list"></div>
+          </div>
+
+          <div id="reviewResolvedSection" class="subsection resolved-section">
+            <div class="subsection-head">
+              <h3 class="subsection-title">Resolved archive <span class="tab-count resolved-count" id="count-review-resolved">0</span></h3>
+              <span class="muted">Closed cases verified on-site with Before/After evidence</span>
+            </div>
+            <div id="reviewResolvedQueue" class="report-list"></div>
+          </div>
         </div>
 
         <div class="card utility-card">
